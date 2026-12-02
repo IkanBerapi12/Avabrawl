@@ -1001,9 +1001,9 @@ export class CombatSystem {
 
     const hitPos = defender.position.clone().add(new THREE.Vector3(0, 1.25, 0));
 
-    // Charge Ultimate for both attacker & defender
-    attacker.ultCharge = Math.min(100, attacker.ultCharge + damage * 1.35);
-    defender.ultCharge = Math.min(100, defender.ultCharge + damage * 0.75);
+    // Charge Ultimate for both attacker & defender (paced for longer tactical matches)
+    attacker.ultCharge = Math.min(100, attacker.ultCharge + damage * 0.72);
+    defender.ultCharge = Math.min(100, defender.ultCharge + damage * 0.42);
 
     if (defender.isGuarding && defender.guardBrokenTimer <= 0) {
       defender.guard -= guardDrain;

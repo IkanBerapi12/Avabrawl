@@ -2,7 +2,7 @@ export const ARENA_RADIUS = 24;
 export const WALL_HEIGHT = 8.5;
 export const WALL_BOUNCE_THRESHOLD = 9.2;
 export const WALL_BOUNCE_RESTITUTION = 0.78;
-export const WALL_BOUNCE_DAMAGE = 9;
+export const WALL_BOUNCE_DAMAGE = 14;
 export const GRAVITY = -32;
 
 export const INPUT_BITS = {
@@ -30,9 +30,9 @@ export const ELEMENTS = {
     role: 'Waterbending • Control & Flow',
     color: '#06b6d4',
     accent: '#bae6fd',
-    maxHp: 112,
+    maxHp: 290,
     maxChi: 120,
-    maxGuard: 100,
+    maxGuard: 120,
     moveSpeed: 10.8,
     dashSpeed: 25.5,
     jumpForce: 13.4,
@@ -59,9 +59,9 @@ export const ELEMENTS = {
     role: 'Earthbending • Tank & Armor',
     color: '#84cc16',
     accent: '#d97706',
-    maxHp: 140,
+    maxHp: 360,
     maxChi: 100,
-    maxGuard: 140,
+    maxGuard: 165,
     moveSpeed: 9.4,
     dashSpeed: 22.5,
     jumpForce: 12.6,
@@ -88,9 +88,9 @@ export const ELEMENTS = {
     role: 'Firebending • Burst DPS',
     color: '#ff5722',
     accent: '#ffbe0b',
-    maxHp: 100,
+    maxHp: 260,
     maxChi: 100,
-    maxGuard: 85,
+    maxGuard: 105,
     moveSpeed: 11.5,
     dashSpeed: 28,
     jumpForce: 13.6,
@@ -117,9 +117,9 @@ export const ELEMENTS = {
     role: 'Airbending • Evasion & Flight',
     color: '#38bdf8',
     accent: '#e0f2fe',
-    maxHp: 94,
+    maxHp: 245,
     maxChi: 115,
-    maxGuard: 85,
+    maxGuard: 105,
     moveSpeed: 12.8,
     dashSpeed: 31,
     jumpForce: 14.8,
