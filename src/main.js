@@ -599,7 +599,6 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'Space') localEdgeBits |= INPUT_BITS.JUMP;
   else if (code === 'KeyJ') localEdgeBits |= INPUT_BITS.MELEE;
-  else if (code === 'KeyK') localEdgeBits |= INPUT_BITS.BLAST;
   else if (code === 'KeyL') localEdgeBits |= INPUT_BITS.DASH;
   else if (code === 'KeyO') localEdgeBits |= INPUT_BITS.EVADE;
   else if (code === 'KeyU') localEdgeBits |= INPUT_BITS.SKILL1;
@@ -699,7 +698,6 @@ function applyFighterControls(fighter, bits, edges, target, camYaw) {
 
   if (edges & INPUT_BITS.JUMP) combat.tryJump(fighter);
   if (edges & INPUT_BITS.MELEE) combat.tryMelee(fighter, target, fighters);
-  if (edges & INPUT_BITS.BLAST) combat.tryBlast(fighter, target);
   if (edges & INPUT_BITS.DASH) combat.tryChiDash(fighter, target);
   if (edges & INPUT_BITS.SKILL1) combat.trySkill1(fighter, target, fighters);
   if (edges & INPUT_BITS.SKILL2) combat.trySkill2(fighter, target, fighters);
@@ -742,8 +740,8 @@ function updateSoloBot(bot, target, dt) {
       } else if (dist < 6.5 && bot.skill1Cd <= 0 && bot.chi >= bot.stats.skill1Cost) {
         combat.trySkill1(bot, target, fighters);
         botAiTimer = 1.1;
-      } else if (dist > 6.5 && bot.chi >= 22) {
-        combat.tryBlast(bot, target);
+      } else if (dist > 6.5 && bot.skill2Cd <= 0 && bot.chi >= bot.stats.skill2Cost) {
+        combat.trySkill2(bot, target, fighters);
         botAiTimer = 1.3;
       } else {
         botAiTimer = 0.45;

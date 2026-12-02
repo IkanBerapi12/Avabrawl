@@ -12,7 +12,6 @@ export const INPUT_BITS = {
   RIGHT: 1 << 3,
   JUMP: 1 << 4,
   MELEE: 1 << 5,
-  BLAST: 1 << 6,
   DASH: 1 << 7,
   GUARD: 1 << 8,
   EVADE: 1 << 9,
@@ -36,7 +35,6 @@ export const ELEMENTS = {
     dashSpeed: 28,
     jumpForce: 13.6,
     attackDamage: 10,
-    blastDamage: 13,
     evadeCooldown: 6.8,
     maxEvades: 3,
     skill1Name: 'Semburan Api',
@@ -62,7 +60,6 @@ export const ELEMENTS = {
     dashSpeed: 25.5,
     jumpForce: 13.4,
     attackDamage: 8.5,
-    blastDamage: 11,
     evadeCooldown: 6.0,
     maxEvades: 3,
     skill1Name: 'Peluru Air (5x)',
@@ -88,7 +85,6 @@ export const ELEMENTS = {
     dashSpeed: 22.5,
     jumpForce: 12.6,
     attackDamage: 11.5,
-    blastDamage: 14,
     evadeCooldown: 7.8,
     maxEvades: 2,
     skill1Name: 'Platform Batu',
@@ -114,7 +110,6 @@ export const ELEMENTS = {
     dashSpeed: 31,
     jumpForce: 14.8,
     attackDamage: 8.0,
-    blastDamage: 10,
     evadeCooldown: 4.8,
     maxEvades: 4,
     skill1Name: 'Melayang (Hover)',
@@ -124,7 +119,7 @@ export const ELEMENTS = {
     skill2Cd: 5.5,
     skill2Cost: 24,
     ultName: 'Badai Angin',
-    summary: 'Bisa melayang di udara (U / Space) sambil menembak & menyerang!'
+    summary: 'Bisa melayang di udara (U / Space) sambil menebas & menyerang!'
   }
 };
 

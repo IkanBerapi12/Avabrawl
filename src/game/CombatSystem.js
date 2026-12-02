@@ -238,41 +238,6 @@ export class CombatSystem {
     return true;
   }
 
-  tryBlast(attacker, target) {
-    const cost = 18;
-    if (
-      !attacker.isAlive() ||
-      attacker.hitStunTimer > 0 ||
-      attacker.guardBrokenTimer > 0 ||
-      attacker.attackCooldown > 0 ||
-      attacker.chi < cost
-    ) {
-      return;
-    }
-
-    attacker.chi -= cost;
-    attacker.attackCooldown = 0.42;
-    attacker.attackTimer = 0.2;
-    if (target && target.isAlive()) attacker.faceTarget(target.position);
-
-    const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.35, 0));
-    const dir = this.aimDirection(attacker, target);
-
-    this.spawnProjectile({
-      owner: attacker,
-      target,
-      origin,
-      dir,
-      speed: 28,
-      damage: attacker.stats.blastDamage,
-      radius: 0.48,
-      color: attacker.stats.accent,
-      shape: 'sphere',
-      life: 1.4,
-      knockSpeed: 15
-    });
-  }
-
   // ========= ELEMENTAL SPECIALIZATIONS (SKILL 1, SKILL 2, ULTIMATE) =========
 
   trySkill1(attacker, target, allFighters) {
