@@ -655,8 +655,25 @@ function getCameraYaw() {
 function applyFighterControls(fighter, bits, edges, target, camYaw) {
   if (!fighter || !fighter.isAlive()) return;
 
+  let moveZ = 0;
+  let moveX = 0;
+  if (bits & INPUT_BITS.UP) moveZ += 1;
+  if (bits & INPUT_BITS.DOWN) moveZ -= 1;
+  if (bits & INPUT_BITS.LEFT) moveX -= 1;
+  if (bits & INPUT_BITS.RIGHT) moveX += 1;
+
+  let moveDir = null;
+  if (moveX !== 0 || moveZ !== 0) {
+    const camForward = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+    const camRight = new THREE.Vector3().crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
+    moveDir = new THREE.Vector3()
+      .addScaledVector(camForward, moveZ)
+      .addScaledVector(camRight, moveX)
+      .normalize();
+  }
+
   if (edges & INPUT_BITS.EVADE) {
-    combat.tryEvade(fighter, target);
+    combat.tryEvade(fighter, target, moveDir);
   }
 
   if (fighter.hitStunTimer > 0 || fighter.guardBrokenTimer > 0 || fighter.dashTimer > 0) {
@@ -667,22 +684,8 @@ function applyFighterControls(fighter, bits, edges, target, camYaw) {
 
   fighter.isGuarding = Boolean(bits & INPUT_BITS.GUARD) && fighter.guard > 0;
 
-  let moveZ = 0;
-  let moveX = 0;
-  if (bits & INPUT_BITS.UP) moveZ += 1;
-  if (bits & INPUT_BITS.DOWN) moveZ -= 1;
-  if (bits & INPUT_BITS.LEFT) moveX -= 1;
-  if (bits & INPUT_BITS.RIGHT) moveX += 1;
-
-  if ((moveX !== 0 || moveZ !== 0) && !fighter.isGuarding && fighter.attackTimer <= 0) {
+  if (moveDir && !fighter.isGuarding && fighter.attackTimer <= 0) {
     fighter.isMovingInput = true;
-    const camForward = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
-    const camRight = new THREE.Vector3().crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
-    const moveDir = new THREE.Vector3()
-      .addScaledVector(camForward, moveZ)
-      .addScaledVector(camRight, moveX)
-      .normalize();
-
     const spd = fighter.getEffectiveMoveSpeed();
     fighter.velocity.x = moveDir.x * spd;
     fighter.velocity.z = moveDir.z * spd;

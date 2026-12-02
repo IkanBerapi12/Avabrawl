@@ -193,7 +193,7 @@ export class CombatSystem {
     });
   }
 
-  tryEvade(defender, primaryTarget) {
+  tryEvade(defender, primaryTarget, moveDir = null) {
     if (!defender.isAlive() || defender.evadeStocks <= 0 || defender.guardBrokenTimer > 0) return false;
     if (defender.hitStunTimer <= 0 && defender.attackTimer > 0) return false;
 
@@ -210,10 +210,20 @@ export class CombatSystem {
       color: defender.stats.accent
     });
 
-    if (primaryTarget && primaryTarget.isAlive()) {
+    if (moveDir && moveDir.lengthSq() > 0.01) {
+      const evadeDist = 6.8;
+      defender.position.addScaledVector(moveDir, evadeDist);
+      this.clampInsideArena(defender.position, 1.0);
+      if (primaryTarget && primaryTarget.isAlive()) {
+        defender.faceTarget(primaryTarget.position);
+      } else {
+        defender.facingAngle = Math.atan2(moveDir.x, moveDir.z);
+      }
+    } else if (primaryTarget && primaryTarget.isAlive()) {
       const behind = primaryTarget.getForwardVector().multiplyScalar(-2.8);
       defender.position.copy(primaryTarget.position).add(behind);
       defender.position.y = Math.max(0, primaryTarget.position.y);
+      this.clampInsideArena(defender.position, 1.0);
       defender.faceTarget(primaryTarget.position);
     }
 
