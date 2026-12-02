@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Avabrawl — 3D Elemental Arena Brawler</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-root"></div>
+
+      <!-- HUD Overlay -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <!-- Player Card -->
+          <div class="fighter-card player-card">
+            <div class="card-header">
+              <span id="player-name" class="fighter-name">IGNIS (API)</span>
+              <span id="player-hp-text" class="hp-value">100 / 100</span>
+            </div>
+            <div class="bar-track hp-track">
+              <div id="player-hp-fill" class="bar-fill hp-fill"></div>
+            </div>
+            <div class="sub-bars">
+              <div class="bar-group">
+                <span class="bar-label">CHI</span>
+                <div class="bar-track chi-track">
+                  <div id="player-chi-fill" class="bar-fill chi-fill"></div>
+                </div>
+              </div>
+              <div class="bar-group">
+                <span class="bar-label">GUARD</span>
+                <div class="bar-track guard-track">
+                  <div id="player-guard-fill" class="bar-fill guard-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="evade-row">
+              <span class="bar-label">EVADE</span>
+              <div id="player-evade-pips" class="evade-pips"></div>
+            </div>
+          </div>
+
+          <!-- Center Match Status -->
+          <div class="match-center">
+            <div class="phase-badge">PHASE 1 • TRAINING ARENA</div>
+            <div id="combo-badge" class="combo-badge hidden">
+              <span id="combo-count">0</span>
+              <span class="combo-label">HITS!</span>
+            </div>
+            <div id="callout-banner" class="callout-banner hidden">WALL BOUNCE!</div>
+          </div>
+
+          <!-- Target Card -->
+          <div class="fighter-card target-card">
+            <div class="card-header">
+              <span id="target-hp-text" class="hp-value">120 / 120</span>
+              <span id="target-name" class="fighter-name">TERRA DUMMY (TANAH)</span>
+            </div>
+            <div class="bar-track hp-track">
+              <div id="target-hp-fill" class="bar-fill target-hp-fill"></div>
+            </div>
+            <div class="sub-bars">
+              <div class="bar-group">
+                <span class="bar-label">GUARD</span>
+                <div class="bar-track guard-track">
+                  <div id="target-guard-fill" class="bar-fill guard-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="dummy-controls-hint">
+              Mode Dummy: <span id="dummy-mode-label">ACTIVE GUARD</span> (Tekan <kbd>T</kbd> ubah)
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Controls Reference -->
+        <div id="controls-bar" class="controls-bar">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
+          <span><kbd>Space</kbd> Lompat</span>
+          <span><kbd>J</kbd> Kombo Melee</span>
+          <span><kbd>K</kbd> Blast Elemen</span>
+          <span><kbd>L</kbd> Chi Dash</span>
+          <span><kbd>I</kbd> Guard</span>
+          <span><kbd>O</kbd> Evade</span>
+          <span><kbd>1</kbd>-<kbd>4</kbd> Ganti Elemen</span>
+          <span><kbd>R</kbd> Reset Dummy</span>
+        </div>
+      </div>
+
+      <!-- Start / Element Select Overlay -->
+      <div id="start-overlay" class="start-overlay">
+        <div class="menu-panel">
+          <div class="title-tag">HTML5 • THREE.JS • FULL KEYBOARD</div>
+          <h1 class="game-title">AVABRAWL</h1>
+          <p class="subtitle">
+            3D Elemental Arena Brawler • Phase 1 Prototype (Wall-Bounce & Lock-On Combat)
+          </p>
+
+          <div class="element-grid" id="element-select-grid"></div>
+
+          <div class="menu-actions">
+            <button id="btn-start" class="btn-primary">MASUK ARENA TRAINING</button>
+          </div>
+          <p class="menu-note">
+            Kontrol Full Keyboard: WASD gerak, Space lompat, J kombo, K blast, L dash, I guard, O evade.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
