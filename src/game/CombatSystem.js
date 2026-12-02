@@ -123,10 +123,14 @@ export class CombatSystem {
       accent: attacker.stats.accent
     });
 
-    // Earth special interaction: hitting a placed stone platform launches it toward enemy!
+    // Earth special interaction: any Earthbender (ally or enemy) can punch a placed stone pillar to launch it!
     if (attacker.elementId === 'earth') {
       for (const pl of this.platforms) {
-        if (pl.state === 'placed' && attacker.position.distanceTo(pl.position) <= 4.3) {
+        if (
+          pl.state === 'placed' &&
+          attacker.position.y < pl.position.y + pl.height - 0.15 &&
+          Math.hypot(attacker.position.x - pl.position.x, attacker.position.z - pl.position.z) <= 4.4
+        ) {
           this.launchPlatform(pl, attacker, primaryTarget);
           break;
         }
@@ -409,6 +413,16 @@ export class CombatSystem {
         scale: 5.5
       });
 
+      for (const pl of this.platforms) {
+        if (
+          pl.state === 'placed' &&
+          attacker.position.y < pl.position.y + pl.height - 0.15 &&
+          pl.position.distanceTo(attacker.position) <= 7.5
+        ) {
+          this.launchPlatform(pl, attacker, target);
+        }
+      }
+
       const dir = this.aimDirection(attacker, target).setY(0).normalize();
       this.spawnProjectile({
         owner: attacker,
@@ -425,12 +439,6 @@ export class CombatSystem {
         knockUp: 7.5,
         pierce: true
       });
-
-      for (const pl of this.platforms) {
-        if (pl.state === 'placed' && pl.position.distanceTo(attacker.position) <= 7.5) {
-          this.launchPlatform(pl, attacker, target);
-        }
-      }
     } else if (attacker.elementId === 'fire') {
       // API SKILL 2: Tornado Api
       const forward = attacker.getForwardVector();
@@ -796,7 +804,7 @@ export class CombatSystem {
       height,
       depth,
       state: 'placed', // 'placed' | 'launched'
-      life: 14.0
+      life: Infinity
     };
     this.platforms.push(platform);
 
@@ -816,8 +824,8 @@ export class CombatSystem {
       }
     }
 
-    // Keep max 4 active platforms to avoid clutter
-    if (this.platforms.length > 4) {
+    // High safety cap so placed pillars do not disappear on their own during normal play
+    if (this.platforms.length > 12) {
       const oldest = this.platforms.shift();
       this.scene.remove(oldest.mesh);
     }
@@ -839,7 +847,7 @@ export class CombatSystem {
     platform.state = 'launched';
     platform.owner = attacker;
     platform.team = attacker.team;
-    platform.life = 1.6;
+    platform.life = 8.0;
 
     let dir =
       target && target.isAlive()
@@ -1279,20 +1287,20 @@ export class CombatSystem {
       }
     }
 
-    // 2. Update Earth Platforms (placed or launched!)
+    // 2. Update Earth Platforms (placed pillars stay permanently until smashed!)
     for (let i = this.platforms.length - 1; i >= 0; i--) {
       const pl = this.platforms[i];
-      pl.life -= dt;
       if (pl.state === 'launched') {
+        pl.life -= dt;
         pl.position.addScaledVector(pl.velocity, dt);
         pl.mesh.position.set(pl.position.x, pl.position.y + pl.height * 0.5, pl.position.z);
         pl.mesh.rotation.y += 6 * dt;
 
-        // Check enemy collision
+        // Check enemy player collision
         let hitSomething = false;
         for (const def of this.getEnemies(pl.owner, allFighters)) {
-          const dist = pl.position.distanceTo(def.position);
-          if (dist <= 2.4) {
+          const horizDist = Math.hypot(pl.position.x - def.position.x, pl.position.z - def.position.z);
+          if (horizDist <= 2.35 && Math.abs(pl.position.y - def.position.y) <= 2.6) {
             const knockDir = pl.velocity.clone().setY(0).normalize();
             this.applyHit({
               attacker: pl.owner,
@@ -1310,6 +1318,41 @@ export class CombatSystem {
           }
         }
 
+        // Check collision with another placed Earth pillar (shatters both!)
+        if (!hitSomething) {
+          for (let j = this.platforms.length - 1; j >= 0; j--) {
+            if (i === j) continue;
+            const other = this.platforms[j];
+            if (other.state !== 'placed') continue;
+            if (
+              Math.abs(pl.position.x - other.position.x) < 3.0 &&
+              Math.abs(pl.position.z - other.position.z) < 3.0 &&
+              Math.abs(pl.position.y - other.position.y) < 2.5
+            ) {
+              this.emitEvent({
+                type: 'vfx_shockwave',
+                x: other.position.x,
+                y: 0.3,
+                z: other.position.z,
+                color: '#a3e635',
+                scale: 4.5
+              });
+              this.emitEvent({
+                type: 'vfx_burst',
+                x: other.position.x,
+                y: other.position.y + 1.2,
+                z: other.position.z,
+                color: '#84cc16',
+                count: 20,
+                speed: 13
+              });
+              other.life = 0; // Mark other pillar for removal too
+              hitSomething = true;
+              break;
+            }
+          }
+        }
+
         // Wall impact
         const r = Math.hypot(pl.position.x, pl.position.z);
         if (hitSomething || r >= ARENA_RADIUS - 1.2) {
@@ -1319,15 +1362,18 @@ export class CombatSystem {
             y: pl.position.y + 1.0,
             z: pl.position.z,
             color: '#84cc16',
-            count: 18,
+            count: 20,
             speed: 12
           });
           pl.life = 0;
         }
       }
+    }
 
-      if (pl.life <= 0) {
-        this.scene.remove(pl.mesh);
+    // Remove any shattered platforms (after loop so indices stay valid when both shatter)
+    for (let i = this.platforms.length - 1; i >= 0; i--) {
+      if (this.platforms[i].life <= 0) {
+        this.scene.remove(this.platforms[i].mesh);
         this.platforms.splice(i, 1);
       }
     }
