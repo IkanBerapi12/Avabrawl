@@ -110,6 +110,19 @@ export class CombatSystem {
     attacker.velocity.x = forward.x * 10.5;
     attacker.velocity.z = forward.z * 10.5;
 
+    // Emit anime slash arc VFX on every melee swing
+    this.emitEvent({
+      type: 'vfx_slash',
+      x: attacker.position.x,
+      y: attacker.position.y,
+      z: attacker.position.z,
+      yaw: attacker.facingAngle,
+      step: attacker.comboStep,
+      elementId: attacker.elementId,
+      color: attacker.stats.color,
+      accent: attacker.stats.accent
+    });
+
     // Earth special interaction: hitting a placed stone platform launches it toward enemy!
     if (attacker.elementId === 'earth') {
       for (const pl of this.platforms) {
@@ -402,18 +415,16 @@ export class CombatSystem {
     } else if (attacker.elementId === 'water') {
       // AIR SKILL 2: Water Whip (Cambuk Air panjang menarik/menghentak lawan)
       const forward = attacker.getForwardVector();
-      for (let step = 1; step <= 4; step++) {
-        const p = attacker.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(forward, step * 1.6);
-        this.emitEvent({
-          type: 'vfx_burst',
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          color: '#06b6d4',
-          count: 5,
-          speed: 5
-        });
-      }
+      const whipOrigin = attacker.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+      this.emitEvent({
+        type: 'vfx_whip',
+        x: whipOrigin.x,
+        y: whipOrigin.y,
+        z: whipOrigin.z,
+        fx: forward.x,
+        fy: forward.y,
+        fz: forward.z
+      });
       for (const def of this.getEnemies(attacker, allFighters)) {
         const toDef = new THREE.Vector3().subVectors(def.position, attacker.position);
         const dist = toDef.length();
@@ -648,15 +659,14 @@ export class CombatSystem {
       // SUB-BENDING API: Lightning Generation + Blue Fire Impact Nova!
       const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.45, 0));
       const dir = this.aimDirection(attacker, target);
-      const beamCenter = origin.clone().addScaledVector(dir, 14);
-      this.spawnHazard({
-        owner: attacker,
-        kind: 'lightning',
-        pos: beamCenter,
-        dir,
-        radius: 1.6,
-        life: 0.48,
-        color: '#38bdf8'
+      this.emitEvent({
+        type: 'vfx_lightning',
+        x: origin.x,
+        y: origin.y,
+        z: origin.z,
+        dx: dir.x,
+        dy: dir.y,
+        dz: dir.z
       });
 
       const impactPos =
@@ -796,27 +806,150 @@ export class CombatSystem {
     });
   }
 
+  createTornadoMesh(color) {
+    const group = new THREE.Group();
+    const outerCone = new THREE.Mesh(
+      new THREE.ConeGeometry(2.3, 6.6, 12, 5, true),
+      new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.85 })
+    );
+    outerCone.rotation.x = Math.PI;
+    outerCone.position.y = 3.3;
+
+    const innerColor = color === '#ff5722' ? '#ffbe0b' : '#e0f2fe';
+    const core = new THREE.Mesh(
+      new THREE.ConeGeometry(1.15, 5.8, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: innerColor, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    core.rotation.x = Math.PI;
+    core.position.y = 3.0;
+    group.add(outerCone, core);
+
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.9 + i * 0.58, 0.08, 6, 20),
+        new THREE.MeshBasicMaterial({ color: innerColor, transparent: true, opacity: 0.8 })
+      );
+      ring.rotation.x = Math.PI / 2 + (i % 2 === 0 ? 0.14 : -0.14);
+      ring.position.y = 1.4 + i * 1.7;
+      group.add(ring);
+    }
+    return group;
+  }
+
+  createProjectileMesh(shape, radius, color) {
+    const group = new THREE.Group();
+    if (shape === 'crescent') {
+      const outer = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 1.15, 0.16, 6, 16, Math.PI * 0.9),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 })
+      );
+      outer.rotation.x = Math.PI / 2;
+      outer.rotation.z = -Math.PI * 0.45;
+      const core = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 1.1, 0.07, 6, 16, Math.PI * 0.85),
+        new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      );
+      core.rotation.copy(outer.rotation);
+      group.add(outer, core);
+    } else if (shape === 'wave') {
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.95, radius * 1.15, 1.8, 12, 1, false, -Math.PI * 0.4, Math.PI * 0.8),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+      );
+      body.rotation.y = Math.PI;
+      const crest = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 1.0, 0.22, 8, 16, Math.PI * 0.85),
+        new THREE.MeshBasicMaterial({ color: color === '#84cc16' ? '#d97706' : '#e0f2fe' })
+      );
+      crest.rotation.x = Math.PI / 2;
+      crest.rotation.z = -Math.PI * 0.42;
+      crest.position.y = 0.75;
+      group.add(body, crest);
+    } else if (shape === 'spear') {
+      const outerGeo = new THREE.ConeGeometry(radius * 0.85, radius * 4.2, 6);
+      outerGeo.rotateX(Math.PI / 2);
+      const outer = new THREE.Mesh(
+        outerGeo,
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88 })
+      );
+      const innerGeo = new THREE.ConeGeometry(radius * 0.4, radius * 3.8, 6);
+      innerGeo.rotateX(Math.PI / 2);
+      const inner = new THREE.Mesh(innerGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+      group.add(outer, inner);
+    } else {
+      const aura = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.15, 10, 8),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 0.65, 10, 8),
+        new THREE.MeshBasicMaterial({ color: '#fef08a' })
+      );
+      group.add(aura, core);
+    }
+    return group;
+  }
+
+  createHazardMesh(kind, radius, color, dir) {
+    if (kind === 'lava') {
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, 0.24, 28),
+        new THREE.MeshBasicMaterial({ color: '#ea580c', transparent: true, opacity: 0.78 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, 0.28, 22),
+        new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.9 })
+      );
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, 0.14, 8, 28),
+        new THREE.MeshBasicMaterial({ color: '#fb923c' })
+      );
+      rim.rotation.x = Math.PI / 2;
+      group.add(outer, core, rim);
+      return group;
+    }
+    if (kind === 'vacuum') {
+      const group = new THREE.Group();
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 18, 14),
+        new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.55 })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 0.85, 0.1, 8, 24),
+        new THREE.MeshBasicMaterial({ color: '#c7d2fe', transparent: true, opacity: 0.8 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      group.add(sphere, ring);
+      return group;
+    }
+    if (kind === 'bloodgrip') {
+      const group = new THREE.Group();
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 14, 12),
+        new THREE.MeshBasicMaterial({ color: '#dc2626', wireframe: true, transparent: true, opacity: 0.78 })
+      );
+      const ring1 = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 0.95, 0.11, 8, 24),
+        new THREE.MeshBasicMaterial({ color: '#ef4444' })
+      );
+      ring1.rotation.x = Math.PI / 2;
+      const ring2 = ring1.clone();
+      ring2.rotation.y = Math.PI / 3;
+      group.add(sphere, ring1, ring2);
+      return group;
+    }
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 25),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+    );
+    if (dir) mesh.lookAt(dir);
+    return mesh;
+  }
+
   spawnFireTornado(owner, pos, dir, speed, life, color = '#ff5722') {
     const id = nextObjId++;
-    const group = new THREE.Group();
-    const mat1 = new THREE.MeshBasicMaterial({
-      color,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.85
-    });
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6.2, 10, 4, true), mat1);
-    cone.rotation.x = Math.PI;
-    cone.position.y = 3.1;
-    group.add(cone);
-
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.85, 0.35, 5.5, 10),
-      new THREE.MeshBasicMaterial({ color: '#ffbe0b', transparent: true, opacity: 0.45 })
-    );
-    core.position.y = 2.8;
-    group.add(core);
-
+    const group = this.createTornadoMesh(color);
     group.position.set(pos.x, 0, pos.z);
     this.scene.add(group);
 
@@ -835,60 +968,9 @@ export class CombatSystem {
 
   spawnHazard({ owner, victim = null, kind, pos, dir = null, radius = 5.0, life = 4.0, color = '#f97316' }) {
     const id = nextObjId++;
-    let mesh;
-    if (kind === 'lava') {
-      const group = new THREE.Group();
-      const outer = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, 0.24, 28),
-        new THREE.MeshBasicMaterial({ color: '#ea580c', transparent: true, opacity: 0.78 })
-      );
-      const core = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.28, 20),
-        new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.85 })
-      );
-      group.add(outer, core);
-      group.position.set(pos.x, 0.08, pos.z);
-      mesh = group;
-    } else if (kind === 'vacuum') {
-      const geo = new THREE.SphereGeometry(radius, 18, 14);
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.55
-      });
-      mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(pos);
-    } else if (kind === 'bloodgrip') {
-      const group = new THREE.Group();
-      const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(radius, 14, 12),
-        new THREE.MeshBasicMaterial({ color: '#dc2626', wireframe: true, transparent: true, opacity: 0.75 })
-      );
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(radius * 0.95, 0.1, 8, 24),
-        new THREE.MeshBasicMaterial({ color: '#ef4444' })
-      );
-      ring.rotation.x = Math.PI / 2;
-      group.add(sphere, ring);
-      group.position.copy(pos);
-      mesh = group;
-    } else {
-      // Lightning super-beam (bright white core + electric cyan aura)
-      const group = new THREE.Group();
-      const aura = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 1.15, 28),
-        new THREE.MeshBasicMaterial({ color: '#0ea5e9', transparent: true, opacity: 0.65 })
-      );
-      const core = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.45, 28),
-        new THREE.MeshBasicMaterial({ color: '#f0f9ff' })
-      );
-      group.add(aura, core);
-      group.position.copy(pos);
-      if (dir) group.lookAt(pos.clone().add(dir));
-      mesh = group;
-    }
+    const mesh = this.createHazardMesh(kind, radius, color, dir);
+    if (kind === 'lava') mesh.position.set(pos.x, 0.08, pos.z);
+    else mesh.position.copy(pos);
     this.scene.add(mesh);
 
     this.hazards.push({
@@ -924,20 +1006,7 @@ export class CombatSystem {
     pierce = false
   }) {
     const id = nextObjId++;
-    let geo;
-    if (shape === 'crescent') {
-      geo = new THREE.BoxGeometry(radius * 2.2, 0.25, radius * 0.9);
-    } else if (shape === 'wave') {
-      geo = new THREE.BoxGeometry(radius * 2.1, 1.8, 1.0);
-    } else if (shape === 'spear') {
-      geo = new THREE.ConeGeometry(radius * 0.8, radius * 3.8, 6);
-      geo.rotateX(Math.PI / 2);
-    } else {
-      geo = new THREE.SphereGeometry(radius, 10, 8);
-    }
-
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = this.createProjectileMesh(shape, radius, color);
     mesh.position.copy(origin);
     mesh.lookAt(origin.clone().add(dir));
     this.scene.add(mesh);
@@ -1074,19 +1143,17 @@ export class CombatSystem {
     for (const f of allFighters) {
       if (!f.isAlive() || f.flameBreathTimer <= 0) continue;
       const forward = f.getForwardVector();
-      // Periodically emit fire particles & deal cone burn ticks
-      if (Math.random() < 0.65) {
-        const pPos = f.position.clone().add(new THREE.Vector3(0, 1.35, 0)).addScaledVector(forward, 1.8);
-        this.emitEvent({
-          type: 'vfx_burst',
-          x: pPos.x,
-          y: pPos.y,
-          z: pPos.z,
-          color: '#ff5722',
-          count: 4,
-          speed: 11
-        });
-      }
+      // Emit roaring flame plumes
+      const pPos = f.position.clone().add(new THREE.Vector3(0, 1.4, 0)).addScaledVector(forward, 1.2);
+      this.emitEvent({
+        type: 'vfx_breath',
+        x: pPos.x,
+        y: pPos.y,
+        z: pPos.z,
+        fx: forward.x,
+        fy: forward.y,
+        fz: forward.z
+      });
       if (!f._breathTick) f._breathTick = 0;
       f._breathTick -= dt;
       if (f._breathTick <= 0) {
@@ -1400,6 +1467,9 @@ export class CombatSystem {
 
       p.mesh.position.addScaledVector(p.vel, dt);
       p.mesh.lookAt(p.mesh.position.clone().add(p.vel));
+      if (Math.random() < 0.55) {
+        this.vfx.spawnTrailOrb(p.mesh.position, p.color, p.radius * 0.85, 0.16);
+      }
 
       let removeNow = false;
       for (const def of this.getEnemies(p.owner, allFighters)) {
@@ -1430,8 +1500,6 @@ export class CombatSystem {
       const outOfBounds = Math.hypot(p.mesh.position.x, p.mesh.position.z) > ARENA_RADIUS + 1;
       if (removeNow || outOfBounds || p.life <= 0) {
         this.scene.remove(p.mesh);
-        p.mesh.geometry.dispose();
-        p.mesh.material.dispose();
         this.projectiles.splice(i, 1);
       }
     }
@@ -1468,14 +1536,7 @@ export class CombatSystem {
     });
 
     this.syncVisualList(this.vortices, snapshot.vortices || [], (item) => {
-      const group = new THREE.Group();
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(2.1, 6.2, 10, 4, true),
-        new THREE.MeshBasicMaterial({ color: item.c, wireframe: true, transparent: true, opacity: 0.85 })
-      );
-      cone.rotation.x = Math.PI;
-      cone.position.y = 3.1;
-      group.add(cone);
+      const group = this.createTornadoMesh(item.c);
       this.scene.add(group);
       return { id: item.id, mesh: group };
     }, (obj, item) => {
@@ -1484,55 +1545,9 @@ export class CombatSystem {
     });
 
     this.syncVisualList(this.hazards, snapshot.hazards || [], (item) => {
-      let mesh;
-      if (item.k === 'lava') {
-        const group = new THREE.Group();
-        const outer = new THREE.Mesh(
-          new THREE.CylinderGeometry(item.r, item.r, 0.24, 28),
-          new THREE.MeshBasicMaterial({ color: '#ea580c', transparent: true, opacity: 0.78 })
-        );
-        const core = new THREE.Mesh(
-          new THREE.CylinderGeometry(item.r * 0.55, item.r * 0.55, 0.28, 20),
-          new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.85 })
-        );
-        group.add(outer, core);
-        group.position.set(item.x, 0.08, item.z);
-        mesh = group;
-      } else if (item.k === 'vacuum') {
-        mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(item.r, 18, 14),
-          new THREE.MeshBasicMaterial({ color: item.c, wireframe: true, transparent: true, opacity: 0.55 })
-        );
-        mesh.position.set(item.x, item.y, item.z);
-      } else if (item.k === 'bloodgrip') {
-        const group = new THREE.Group();
-        const sphere = new THREE.Mesh(
-          new THREE.SphereGeometry(item.r, 14, 12),
-          new THREE.MeshBasicMaterial({ color: '#dc2626', wireframe: true, transparent: true, opacity: 0.75 })
-        );
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(item.r * 0.95, 0.1, 8, 24),
-          new THREE.MeshBasicMaterial({ color: '#ef4444' })
-        );
-        ring.rotation.x = Math.PI / 2;
-        group.add(sphere, ring);
-        group.position.set(item.x, item.y, item.z);
-        mesh = group;
-      } else {
-        const group = new THREE.Group();
-        const aura = new THREE.Mesh(
-          new THREE.BoxGeometry(1.15, 1.15, 28),
-          new THREE.MeshBasicMaterial({ color: '#0ea5e9', transparent: true, opacity: 0.65 })
-        );
-        const core = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 0.45, 28),
-          new THREE.MeshBasicMaterial({ color: '#f0f9ff' })
-        );
-        group.add(aura, core);
-        group.position.set(item.x, item.y, item.z);
-        group.lookAt(item.x + item.dx, item.y + item.dy, item.z + item.dz);
-        mesh = group;
-      }
+      const mesh = this.createHazardMesh(item.k, item.r, item.c, null);
+      if (item.k === 'lava') mesh.position.set(item.x, 0.08, item.z);
+      else mesh.position.set(item.x, item.y, item.z);
       this.scene.add(mesh);
       return { id: item.id, mesh };
     }, (obj, item) => {
@@ -1543,20 +1558,16 @@ export class CombatSystem {
     });
 
     this.syncVisualList(this.projectiles, snapshot.projectiles || [], (item) => {
-      let geo;
-      if (item.sh === 'crescent') geo = new THREE.BoxGeometry(item.r * 2.2, 0.25, item.r * 0.9);
-      else if (item.sh === 'wave') geo = new THREE.BoxGeometry(item.r * 2.1, 1.8, 1.0);
-      else if (item.sh === 'spear') {
-        geo = new THREE.ConeGeometry(item.r * 0.8, item.r * 3.8, 6);
-        geo.rotateX(Math.PI / 2);
-      } else geo = new THREE.SphereGeometry(item.r, 10, 8);
-      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: item.c }));
+      const mesh = this.createProjectileMesh(item.sh, item.r, item.c);
       this.scene.add(mesh);
-      return { id: item.id, mesh };
+      return { id: item.id, mesh, color: item.c, r: item.r };
     }, (obj, item) => {
       obj.mesh.position.set(item.x, item.y, item.z);
       if (item.vx !== undefined) {
         obj.mesh.lookAt(item.x + item.vx, item.y + item.vy, item.z + item.vz);
+      }
+      if (Math.random() < 0.45) {
+        this.vfx.spawnTrailOrb(obj.mesh.position, obj.color, obj.r * 0.85, 0.16);
       }
     });
   }

@@ -131,6 +131,11 @@ export class Fighter {
     visor.position.set(0, 2.18, 0.31);
     this.group.add(visor);
 
+    // Flowing Anime Headband Ribbon behind head
+    this.headbandTail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.72), accentMat);
+    this.headbandTail.position.set(0, 2.15, -0.58);
+    this.group.add(this.headbandTail);
+
     // Element-specific silhouette detail
     if (this.elementId === 'fire') {
       const crest = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), accentMat);
@@ -156,15 +161,21 @@ export class Fighter {
       this.group.add(wingL, wingR);
     }
 
-    // Arms
+    // Arms with Elemental Gauntlet Glow
     this.leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), darkMat);
     this.leftArm.position.set(-0.62, 1.25, 0);
     this.leftArm.castShadow = true;
+    const leftFist = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.3), accentMat);
+    leftFist.position.y = -0.34;
+    this.leftArm.add(leftFist);
     this.group.add(this.leftArm);
 
-    this.rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), accentMat);
+    this.rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), mainMat);
     this.rightArm.position.set(0.62, 1.25, 0);
     this.rightArm.castShadow = true;
+    const rightFist = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.3), accentMat);
+    rightFist.position.y = -0.34;
+    this.rightArm.add(rightFist);
     this.group.add(this.rightArm);
 
     // Legs
@@ -512,10 +523,36 @@ export class Fighter {
     }
 
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (this.headbandTail) {
+      this.headbandTail.rotation.x = 0.25 + Math.min(0.6, horizSpeed * 0.04) + Math.sin(this.animTime * 12) * 0.14;
+      this.headbandTail.rotation.y = Math.sin(this.animTime * 9) * 0.18;
+    }
+
+    this.torso.rotation.y = 0;
     if (this.attackTimer > 0 || this.flameBreathTimer > 0) {
-      this.rightArm.rotation.x = -1.65;
-      this.leftArm.rotation.x = -0.9;
-      this.torso.rotation.x = 0.25;
+      if (this.comboStep === 2) {
+        // Hit 2: Left cross + kick
+        this.leftArm.rotation.x = -1.75;
+        this.rightArm.rotation.x = 0.5;
+        this.rightLeg.rotation.x = -1.15;
+        this.leftLeg.rotation.x = 0.25;
+        this.torso.rotation.x = 0.22;
+        this.torso.rotation.y = -0.45;
+      } else if (this.comboStep === 3) {
+        // Hit 3: Heavy double slam / uppercut finisher
+        this.rightArm.rotation.x = -2.1;
+        this.leftArm.rotation.x = -2.1;
+        this.leftLeg.rotation.x = -0.3;
+        this.rightLeg.rotation.x = 0.35;
+        this.torso.rotation.x = 0.38;
+        this.torso.rotation.y = 0.25;
+      } else {
+        // Hit 1: Right punch lunge
+        this.rightArm.rotation.x = -1.75;
+        this.leftArm.rotation.x = 0.45;
+        this.torso.rotation.x = 0.22;
+        this.torso.rotation.y = 0.45;
+      }
     } else if (this.isHovering) {
       this.torso.rotation.x = 0.18;
       this.leftArm.rotation.x = 0.45;

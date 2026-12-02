@@ -174,6 +174,33 @@ function handleFxEvent(evt, shouldBroadcast = true) {
     vfx.spawnBurst(new THREE.Vector3(evt.x, evt.y, evt.z), evt.color, evt.count || 12, evt.speed || 8);
   } else if (evt.type === 'vfx_shockwave') {
     vfx.spawnShockwave(new THREE.Vector3(evt.x, evt.y, evt.z), evt.color, evt.scale || 3);
+  } else if (evt.type === 'vfx_slash') {
+    vfx.spawnSlashArc(
+      new THREE.Vector3(evt.x, evt.y, evt.z),
+      evt.yaw,
+      evt.step,
+      evt.elementId,
+      evt.color,
+      evt.accent
+    );
+    soundFx.playDash();
+  } else if (evt.type === 'vfx_whip') {
+    vfx.spawnWaterWhip(
+      new THREE.Vector3(evt.x, evt.y, evt.z),
+      new THREE.Vector3(evt.fx, evt.fy, evt.fz)
+    );
+  } else if (evt.type === 'vfx_breath') {
+    vfx.spawnBreathFlame(
+      new THREE.Vector3(evt.x, evt.y, evt.z),
+      new THREE.Vector3(evt.fx, evt.fy, evt.fz)
+    );
+  } else if (evt.type === 'vfx_lightning') {
+    vfx.spawnLightningBolt(
+      new THREE.Vector3(evt.x, evt.y, evt.z),
+      new THREE.Vector3(evt.dx, evt.dy, evt.dz),
+      28
+    );
+    cameraRig.addShake(0.6);
   } else if (evt.type === 'callout') {
     showCallout(evt.text, evt.color || '#38bdf8');
   } else if (evt.type === 'skill_sfx') {
@@ -806,6 +833,7 @@ function broadcastHostSnapshot() {
     grd: f.isGuarding ? 1 : 0,
     hov: f.isHovering ? 1 : 0,
     atk: f.attackTimer > 0 ? 1 : 0,
+    cs: f.comboStep,
     dsh: f.dashTimer > 0 ? 1 : 0,
     stn: f.hitStunTimer > 0 ? 1 : 0,
     gb: f.guardBrokenTimer > 0 ? 1 : 0,
@@ -891,6 +919,7 @@ function applyGuestSnapshot(snap) {
     f.isGuarding = !!s.grd;
     f.isHovering = !!s.hov;
     f.attackTimer = s.atk ? 0.1 : 0;
+    if (s.cs !== undefined) f.comboStep = s.cs;
     f.dashTimer = s.dsh ? 0.1 : 0;
     f.hitStunTimer = s.stn ? 0.1 : 0;
     f.guardBrokenTimer = s.gb ? 0.1 : 0;
