@@ -167,13 +167,19 @@ export class CombatSystem {
       });
     }
 
-    // Melee hit check against all enemy fighters in front/range
+    // Melee hit check against all enemy fighters in front/range (blocked by solid Earth pillars!)
     const meleeRange = attacker.elementId === 'water' ? 4.0 : 3.45;
     const armorBonus = attacker.rockArmorTimer > 0 ? 1.45 : 1.0;
     const enemies = this.getEnemies(attacker, allFighters);
+    const atkCenter = attacker.position.clone().add(new THREE.Vector3(0, 1.2, 0));
     for (const def of enemies) {
       const dist = attacker.position.distanceTo(def.position);
-      if (dist <= meleeRange && Math.abs(attacker.position.y - def.position.y) <= 2.6) {
+      const defCenter = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+      if (
+        dist <= meleeRange &&
+        Math.abs(attacker.position.y - def.position.y) <= 2.6 &&
+        !this.isBlockedByPlatform(atkCenter, defCenter)
+      ) {
         const isFinisher = attacker.comboStep === 3;
         const dmg = attacker.stats.attackDamage * (isFinisher ? 1.55 : 1) * armorBonus;
         const knockSpeed = (isFinisher ? 21.5 : 5.5) + (attacker.rockArmorTimer > 0 ? 4 : 0);
@@ -266,6 +272,25 @@ export class CombatSystem {
       defender.faceTarget(primaryTarget.position);
     }
 
+    // Prevent evading inside a solid Earth platform
+    for (const pl of this.platforms) {
+      if (pl.state !== 'placed') continue;
+      const halfW = pl.width * 0.5 + 0.5;
+      const halfD = pl.depth * 0.5 + 0.5;
+      const dx = defender.position.x - pl.position.x;
+      const dz = defender.position.z - pl.position.z;
+      if (
+        Math.abs(dx) < halfW &&
+        Math.abs(dz) < halfD &&
+        defender.position.y < pl.position.y + pl.height
+      ) {
+        const penX = halfW - Math.abs(dx);
+        const penZ = halfD - Math.abs(dz);
+        if (penX < penZ) defender.position.x = pl.position.x + (dx >= 0 ? halfW : -halfW);
+        else defender.position.z = pl.position.z + (dz >= 0 ? halfD : -halfD);
+      }
+    }
+
     this.emitEvent({
       type: 'vfx_shockwave',
       x: defender.position.x,
@@ -297,12 +322,12 @@ export class CombatSystem {
     this.emitEvent({ type: 'skill_sfx', elementId: attacker.elementId });
 
     if (attacker.elementId === 'earth') {
-      // TANAH SKILL 1: Pilar / Platform Batu (bisa dipijak atau dipukul meluncur!)
+      // TANAH SKILL 1: Pilar / Platform Batu (padat, bisa dipijak & menahan serangan dari atas/samping!)
       const forward = attacker.getForwardVector();
       const spawnPos = attacker.position.clone().addScaledVector(forward, 3.2);
       spawnPos.y = Math.max(0, attacker.position.y);
       this.clampInsideArena(spawnPos, 2.2);
-      this.spawnEarthPlatform(attacker, spawnPos);
+      this.spawnEarthPlatform(attacker, spawnPos, allFighters);
     } else if (attacker.elementId === 'fire') {
       // API SKILL 1: Breath of Fire (Napas Naga)
       attacker.flameBreathTimer = 0.78;
@@ -425,11 +450,18 @@ export class CombatSystem {
         fy: forward.y,
         fz: forward.z
       });
+      const whipStart = attacker.position.clone().add(new THREE.Vector3(0, 1.2, 0));
       for (const def of this.getEnemies(attacker, allFighters)) {
         const toDef = new THREE.Vector3().subVectors(def.position, attacker.position);
         const dist = toDef.length();
         toDef.y = 0;
-        if (dist <= 7.6 && toDef.lengthSq() > 0.01 && toDef.normalize().dot(forward) >= 0.45) {
+        const defCenter = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+        if (
+          dist <= 7.6 &&
+          toDef.lengthSq() > 0.01 &&
+          toDef.normalize().dot(forward) >= 0.45 &&
+          !this.isBlockedByPlatform(whipStart, defCenter)
+        ) {
           const pullDir = new THREE.Vector3().subVectors(attacker.position, def.position).setY(0).normalize();
           this.applyHit({
             attacker,
@@ -684,7 +716,9 @@ export class CombatSystem {
 
       this.hitStopTimer = 0.11;
       for (const def of this.getEnemies(attacker, allFighters)) {
-        const toDef = def.position.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(origin);
+        const defCenter = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+        if (this.isBlockedByPlatform(origin, defCenter)) continue;
+        const toDef = defCenter.clone().sub(origin);
         const proj = toDef.dot(dir);
         const perp = proj >= 0 ? toDef.clone().addScaledVector(dir, -proj).length() : 999;
         const nearImpact = def.position.distanceTo(impactPos) <= 5.5;
@@ -725,10 +759,10 @@ export class CombatSystem {
 
   // ========= SPECIAL OBJECT SPAWNERS =========
 
-  spawnEarthPlatform(owner, pos) {
+  spawnEarthPlatform(owner, pos, allFighters = []) {
     const id = nextObjId++;
     const width = 3.2;
-    const height = 2.0;
+    const height = 2.4;
     const depth = 3.2;
 
     const geo = new THREE.BoxGeometry(width, height, depth);
@@ -765,6 +799,22 @@ export class CombatSystem {
       life: 14.0
     };
     this.platforms.push(platform);
+
+    // Lift any fighter standing inside the spawning pillar onto its top
+    for (const f of allFighters) {
+      if (!f.isAlive()) continue;
+      const halfW = width * 0.5 + 0.45;
+      const halfD = depth * 0.5 + 0.45;
+      if (
+        Math.abs(f.position.x - pos.x) < halfW &&
+        Math.abs(f.position.z - pos.z) < halfD &&
+        f.position.y < pos.y + height
+      ) {
+        f.position.y = pos.y + height;
+        f.velocity.y = Math.max(0, f.velocity.y);
+        f.isGrounded = true;
+      }
+    }
 
     // Keep max 4 active platforms to avoid clutter
     if (this.platforms.length > 4) {
@@ -1043,6 +1093,48 @@ export class CombatSystem {
     return attacker.getForwardVector();
   }
 
+  isBlockedByPlatform(fromPos, toPos) {
+    const dir = new THREE.Vector3().subVectors(toPos, fromPos);
+    for (const pl of this.platforms) {
+      if (pl.state !== 'placed') continue;
+      const minX = pl.position.x - pl.width * 0.5;
+      const maxX = pl.position.x + pl.width * 0.5;
+      const minY = pl.position.y;
+      const maxY = pl.position.y + pl.height;
+      const minZ = pl.position.z - pl.depth * 0.5;
+      const maxZ = pl.position.z + pl.depth * 0.5;
+
+      let tMin = 0;
+      let tMax = 1;
+      const axes = [
+        [fromPos.x, dir.x, minX, maxX],
+        [fromPos.y, dir.y, minY, maxY],
+        [fromPos.z, dir.z, minZ, maxZ]
+      ];
+      let hit = true;
+      for (const [o, d, bMin, bMax] of axes) {
+        if (Math.abs(d) < 1e-6) {
+          if (o < bMin || o > bMax) {
+            hit = false;
+            break;
+          }
+        } else {
+          let t1 = (bMin - o) / d;
+          let t2 = (bMax - o) / d;
+          if (t1 > t2) [t1, t2] = [t2, t1];
+          tMin = Math.max(tMin, t1);
+          tMax = Math.min(tMax, t2);
+          if (tMin > tMax) {
+            hit = false;
+            break;
+          }
+        }
+      }
+      if (hit) return true;
+    }
+    return false;
+  }
+
   clampInsideArena(vec, margin = 2.0) {
     const maxR = ARENA_RADIUS - margin;
     const dSq = vec.x * vec.x + vec.z * vec.z;
@@ -1158,26 +1250,30 @@ export class CombatSystem {
       f._breathTick -= dt;
       if (f._breathTick <= 0) {
         f._breathTick = 0.16;
+        const fCenter = f.position.clone().add(new THREE.Vector3(0, 1.2, 0));
         for (const def of this.getEnemies(f, allFighters)) {
           const toDef = new THREE.Vector3().subVectors(def.position, f.position);
           const dist = toDef.length();
           toDef.y = 0;
-          if (dist <= 6.2 && toDef.lengthSq() > 0.001) {
-            toDef.normalize();
-            if (toDef.dot(forward) >= 0.45) {
-              this.applyHit({
-                attacker: f,
-                defender: def,
-                damage: 4.5,
-                guardDrain: 10,
-                knockDir: forward,
-                knockSpeed: 7.5,
-                knockUp: 1.5,
-                hitStun: 0.25,
-                isHeavy: false,
-                applyBurn: true
-              });
-            }
+          const defCenter = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+          if (
+            dist <= 6.2 &&
+            toDef.lengthSq() > 0.001 &&
+            toDef.normalize().dot(forward) >= 0.45 &&
+            !this.isBlockedByPlatform(fCenter, defCenter)
+          ) {
+            this.applyHit({
+              attacker: f,
+              defender: def,
+              damage: 4.5,
+              guardDrain: 10,
+              knockDir: forward,
+              knockSpeed: 7.5,
+              knockUp: 1.5,
+              hitStun: 0.25,
+              isHeavy: false,
+              applyBurn: true
+            });
           }
         }
       }
@@ -1244,6 +1340,20 @@ export class CombatSystem {
       const r = Math.hypot(v.position.x, v.position.z);
       if (r >= ARENA_RADIUS - 2.0) {
         v.vel.multiplyScalar(-0.7);
+      }
+      // Deflect vortices off solid Earth platforms
+      for (const pl of this.platforms) {
+        if (pl.state !== 'placed') continue;
+        const halfW = pl.width * 0.5 + 1.1;
+        const halfD = pl.depth * 0.5 + 1.1;
+        if (
+          Math.abs(v.position.x - pl.position.x) < halfW &&
+          Math.abs(v.position.z - pl.position.z) < halfD
+        ) {
+          v.vel.multiplyScalar(-0.75);
+          v.position.addScaledVector(v.vel, dt * 2);
+          break;
+        }
       }
       v.mesh.position.copy(v.position);
       v.mesh.rotation.y += 10 * dt;
@@ -1472,27 +1582,57 @@ export class CombatSystem {
       }
 
       let removeNow = false;
-      for (const def of this.getEnemies(p.owner, allFighters)) {
-        if (p.hitIds.has(def.id)) continue;
-        const center = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
-        if (p.mesh.position.distanceTo(center) <= p.radius + 0.85) {
-          p.hitIds.add(def.id);
-          const knockDir = p.vel.clone().setY(0).normalize();
-          this.applyHit({
-            attacker: p.owner,
-            defender: def,
-            damage: p.damage,
-            guardDrain: 24,
-            knockDir,
-            knockSpeed: p.knockSpeed,
-            knockUp: p.knockUp,
-            hitStun: 0.42,
-            isHeavy: p.damage >= 12,
-            applySlow: p.applySlow
+
+      // Solid Earth platforms block ALL projectiles from top & sides
+      for (const pl of this.platforms) {
+        if (pl.state !== 'placed') continue;
+        const halfW = pl.width * 0.5 + p.radius * 0.7;
+        const halfD = pl.depth * 0.5 + p.radius * 0.7;
+        const botY = pl.position.y - p.radius * 0.5;
+        const topY = pl.position.y + pl.height + p.radius * 0.6;
+        if (
+          Math.abs(p.mesh.position.x - pl.position.x) <= halfW &&
+          Math.abs(p.mesh.position.z - pl.position.z) <= halfD &&
+          p.mesh.position.y >= botY &&
+          p.mesh.position.y <= topY
+        ) {
+          this.emitEvent({
+            type: 'vfx_burst',
+            x: p.mesh.position.x,
+            y: p.mesh.position.y,
+            z: p.mesh.position.z,
+            color: p.color,
+            count: 8,
+            speed: 7
           });
-          if (!p.pierce) {
-            removeNow = true;
-            break;
+          removeNow = true;
+          break;
+        }
+      }
+
+      if (!removeNow) {
+        for (const def of this.getEnemies(p.owner, allFighters)) {
+          if (p.hitIds.has(def.id)) continue;
+          const center = def.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+          if (p.mesh.position.distanceTo(center) <= p.radius + 0.85) {
+            p.hitIds.add(def.id);
+            const knockDir = p.vel.clone().setY(0).normalize();
+            this.applyHit({
+              attacker: p.owner,
+              defender: def,
+              damage: p.damage,
+              guardDrain: 24,
+              knockDir,
+              knockSpeed: p.knockSpeed,
+              knockUp: p.knockUp,
+              hitStun: 0.42,
+              isHeavy: p.damage >= 12,
+              applySlow: p.applySlow
+            });
+            if (!p.pierce) {
+              removeNow = true;
+              break;
+            }
           }
         }
       }
@@ -1509,14 +1649,14 @@ export class CombatSystem {
   syncGuestObjects(snapshot) {
     this.syncVisualList(this.platforms, snapshot.platforms || [], (item) => {
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 2.0, 3.2),
+        new THREE.BoxGeometry(3.2, 2.4, 3.2),
         new THREE.MeshStandardMaterial({ color: '#65a30d', roughness: 0.85 })
       );
       const trim = new THREE.Mesh(
         new THREE.BoxGeometry(3.32, 0.28, 3.32),
         new THREE.MeshBasicMaterial({ color: '#d97706' })
       );
-      trim.position.y = 0.84;
+      trim.position.y = 2.4 * 0.42;
       mesh.add(trim);
       this.scene.add(mesh);
       return {
@@ -1524,14 +1664,14 @@ export class CombatSystem {
         mesh,
         position: new THREE.Vector3(),
         width: 3.2,
-        height: 2.0,
+        height: 2.4,
         depth: 3.2,
         state: item.st
       };
     }, (obj, item) => {
       obj.state = item.st;
       obj.position.set(item.x, item.y, item.z);
-      obj.mesh.position.set(item.x, item.y + 1.0, item.z);
+      obj.mesh.position.set(item.x, item.y + 1.2, item.z);
       obj.mesh.rotation.y = item.ry || 0;
     });
 

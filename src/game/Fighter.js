@@ -391,19 +391,44 @@ export class Fighter {
       }
     }
 
-    // Ground & Earth Platform landing collisions
+    // Ground & Earth Platform solid collisions (top, bottom, and sides)
     let supportY = 0;
+    const bodyRadius = 0.45;
+    const bodyHeight = 2.2;
     for (const p of platforms) {
       if (p.state !== 'placed') continue;
-      const halfW = p.width * 0.5 + 0.35;
-      const halfD = p.depth * 0.5 + 0.35;
-      if (
-        Math.abs(this.position.x - p.position.x) <= halfW &&
-        Math.abs(this.position.z - p.position.z) <= halfD
-      ) {
-        const topY = p.position.y + p.height;
+      const halfW = p.width * 0.5 + bodyRadius;
+      const halfD = p.depth * 0.5 + bodyRadius;
+      const dx = this.position.x - p.position.x;
+      const dz = this.position.z - p.position.z;
+      const botY = p.position.y;
+      const topY = p.position.y + p.height;
+
+      if (Math.abs(dx) <= halfW && Math.abs(dz) <= halfD) {
         if (prevY >= topY - 0.55 && this.position.y <= topY + 0.08 && this.velocity.y <= 0.5) {
+          // Land / stand solidly on top of platform
           supportY = Math.max(supportY, topY);
+        } else if (prevY + bodyHeight <= botY + 0.25 && this.position.y + bodyHeight > botY) {
+          // Hit underside of elevated platform
+          this.position.y = botY - bodyHeight;
+          if (this.velocity.y > 0) this.velocity.y = 0;
+        } else if (this.position.y < topY - 0.2 && this.position.y + bodyHeight > botY) {
+          // Solid side wall push-out (cannot walk, dash, or pass through!)
+          const penX = halfW - Math.abs(dx);
+          const penZ = halfD - Math.abs(dz);
+          if (penX < penZ) {
+            const nx = dx >= 0 ? 1 : -1;
+            this.position.x = p.position.x + nx * halfW;
+            if (this.velocity.x * nx < 0) {
+              this.velocity.x = this.hitStunTimer > 0 ? -this.velocity.x * 0.5 : 0;
+            }
+          } else {
+            const nz = dz >= 0 ? 1 : -1;
+            this.position.z = p.position.z + nz * halfD;
+            if (this.velocity.z * nz < 0) {
+              this.velocity.z = this.hitStunTimer > 0 ? -this.velocity.z * 0.5 : 0;
+            }
+          }
         }
       }
     }
