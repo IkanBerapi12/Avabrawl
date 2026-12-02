@@ -8,8 +8,9 @@
   <body>
     <div id="app">
       <div id="canvas-root"></div>
+      <div id="nameplates-layer"></div>
 
-      <!-- HUD Overlay -->
+      <!-- In-Game HUD -->
       <div id="hud" class="hidden">
         <div class="hud-top">
           <!-- Player Card -->
@@ -34,7 +35,29 @@
                   <div id="player-guard-fill" class="bar-fill guard-fill"></div>
                 </div>
               </div>
+              <div class="bar-group">
+                <span class="bar-label">ULT</span>
+                <div class="bar-track ult-track">
+                  <div id="player-ult-fill" class="bar-fill ult-fill"></div>
+                </div>
+              </div>
             </div>
+
+            <div class="skills-hud-row">
+              <div id="hud-skill1" class="skill-pill">
+                <kbd>U</kbd> <span id="hud-skill1-name">Skill 1</span>
+                <span id="hud-skill1-cd" class="cd-tag">READY</span>
+              </div>
+              <div id="hud-skill2" class="skill-pill">
+                <kbd>H</kbd> <span id="hud-skill2-name">Skill 2</span>
+                <span id="hud-skill2-cd" class="cd-tag">READY</span>
+              </div>
+              <div id="hud-ult" class="skill-pill ult-pill">
+                <kbd>Enter</kbd> <span id="hud-ult-name">Ult</span>
+                <span id="hud-ult-cd" class="cd-tag">0%</span>
+              </div>
+            </div>
+
             <div class="evade-row">
               <span class="bar-label">EVADE</span>
               <div id="player-evade-pips" class="evade-pips"></div>
@@ -43,7 +66,12 @@
 
           <!-- Center Match Status -->
           <div class="match-center">
-            <div class="phase-badge">PHASE 1 • TRAINING ARENA</div>
+            <div id="match-mode-badge" class="phase-badge">ONLINE • 1v1 DUEL</div>
+            <div id="team-score-strip" class="team-score-strip">
+              <span class="team-pill team-a">TIM A: <b id="team-a-alive">1</b></span>
+              <span class="vs-text">VS</span>
+              <span class="team-pill team-b">TIM B: <b id="team-b-alive">1</b></span>
+            </div>
             <div id="combo-badge" class="combo-badge hidden">
               <span id="combo-count">0</span>
               <span class="combo-label">HITS!</span>
@@ -54,8 +82,8 @@
           <!-- Target Card -->
           <div class="fighter-card target-card">
             <div class="card-header">
-              <span id="target-hp-text" class="hp-value">120 / 120</span>
-              <span id="target-name" class="fighter-name">TERRA DUMMY (TANAH)</span>
+              <span id="target-hp-text" class="hp-value">100 / 100</span>
+              <span id="target-name" class="fighter-name">LAWAN</span>
             </div>
             <div class="bar-track hp-track">
               <div id="target-hp-fill" class="bar-fill target-hp-fill"></div>
@@ -68,8 +96,11 @@
                 </div>
               </div>
             </div>
-            <div class="dummy-controls-hint">
-              Mode Dummy: <span id="dummy-mode-label">ACTIVE GUARD</span> (Tekan <kbd>T</kbd> ubah)
+            <div id="training-only-hint" class="dummy-controls-hint hidden">
+              Mode Bot: <span id="dummy-mode-label">SPAR AI</span> (<kbd>T</kbd> ubah • <kbd>R</kbd> reset • <kbd>1</kbd>-<kbd>4</kbd> elemen)
+            </div>
+            <div id="multi-target-hint" class="dummy-controls-hint hidden">
+              Tekan <kbd>Tab</kbd> untuk ganti target (2v2)
             </div>
           </div>
         </div>
@@ -77,34 +108,124 @@
         <!-- Bottom Controls Reference -->
         <div id="controls-bar" class="controls-bar">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
-          <span><kbd>Space</kbd> Lompat</span>
-          <span><kbd>J</kbd> Kombo Melee</span>
-          <span><kbd>K</kbd> Blast Elemen</span>
-          <span><kbd>L</kbd> Chi Dash</span>
+          <span><kbd>Space</kbd> Lompat / Hover</span>
+          <span><kbd>J</kbd> Kombo / Dorong Batu</span>
+          <span><kbd>K</kbd> Blast</span>
+          <span><kbd>L</kbd> Dash</span>
+          <span><kbd>U</kbd> Skill 1</span>
+          <span><kbd>H</kbd> Skill 2</span>
+          <span><kbd>Enter</kbd> Ult</span>
           <span><kbd>I</kbd> Guard</span>
           <span><kbd>O</kbd> Evade</span>
-          <span><kbd>1</kbd>-<kbd>4</kbd> Ganti Elemen</span>
-          <span><kbd>R</kbd> Reset Dummy</span>
+          <span><kbd>Tab</kbd> Target</span>
         </div>
       </div>
 
-      <!-- Start / Element Select Overlay -->
-      <div id="start-overlay" class="start-overlay">
+      <!-- Main Menu Overlay -->
+      <div id="menu-screen" class="overlay-screen">
         <div class="menu-panel">
-          <div class="title-tag">HTML5 • THREE.JS • FULL KEYBOARD</div>
+          <div class="title-tag">HTML5 • THREE.JS • PEERJS MULTIPLAYER</div>
           <h1 class="game-title">AVABRAWL</h1>
           <p class="subtitle">
-            3D Elemental Arena Brawler • Phase 1 Prototype (Wall-Bounce & Lock-On Combat)
+            3D Elemental Arena Brawler • 1v1 Duel &amp; 2v2 Team Brawl • Full Keyboard + Wall-Bounce
           </p>
 
-          <div class="element-grid" id="element-select-grid"></div>
-
-          <div class="menu-actions">
-            <button id="btn-start" class="btn-primary">MASUK ARENA TRAINING</button>
+          <div class="profile-row">
+            <label for="input-player-name">NAMA FIGHTER:</label>
+            <input id="input-player-name" type="text" maxlength="14" placeholder="Brawler" />
           </div>
-          <p class="menu-note">
-            Kontrol Full Keyboard: WASD gerak, Space lompat, J kombo, K blast, L dash, I guard, O evade.
-          </p>
+
+          <div class="element-grid" id="menu-element-grid"></div>
+
+          <div class="menu-columns">
+            <div class="menu-box">
+              <h3>MABAR ONLINE (1v1 / 2v2)</h3>
+              <div class="mode-pills">
+                <button id="btn-mode-1v1" class="mode-pill active" type="button">1v1 DUEL</button>
+                <button id="btn-mode-2v2" class="mode-pill" type="button">2v2 TEAM</button>
+              </div>
+              <button id="btn-create-room" class="btn-primary full-w" type="button">
+                CREATE ROOM (HOST)
+              </button>
+              <div class="join-row">
+                <input id="input-room-code" type="text" maxlength="4" placeholder="KODE" />
+                <button id="btn-join-room" class="btn-secondary" type="button">JOIN ROOM</button>
+              </div>
+              <div id="menu-net-msg" class="net-msg"></div>
+            </div>
+
+            <div class="menu-box">
+              <h3>LATIHAN SOLO / VS AI</h3>
+              <p class="box-desc">
+                Tes spesialisasi 4 elemen (Platform Batu, Tornado Api, Peluru Air, Melayang Udara) melawan AI atau Dummy.
+              </p>
+              <button id="btn-solo-training" class="btn-accent full-w" type="button">
+                MAIN SOLO VS BOT
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Online Lobby Overlay -->
+      <div id="lobby-screen" class="overlay-screen hidden">
+        <div class="menu-panel lobby-panel">
+          <div class="lobby-top">
+            <div>
+              <span class="title-tag">ONLINE LOBBY • PEERJS WEBRTC</span>
+              <h2 class="lobby-room-title">ROOM <span id="lobby-room-code">----</span></h2>
+            </div>
+            <div class="lobby-top-actions">
+              <span id="lobby-net-status" class="status-badge">CONNECTING...</span>
+              <button id="btn-copy-invite" class="btn-secondary" type="button">Copy Invite Link</button>
+              <button id="btn-leave-lobby" class="btn-danger" type="button">Keluar</button>
+            </div>
+          </div>
+
+          <div class="lobby-mode-bar">
+            <span>MODE:</span>
+            <button id="lobby-mode-1v1" class="mode-pill" type="button">1v1 DUEL (Max 2)</button>
+            <button id="lobby-mode-2v2" class="mode-pill" type="button">2v2 TEAM BRAWL (Max 4)</button>
+          </div>
+
+          <div class="lobby-teams">
+            <div class="team-box team-a-box">
+              <div class="team-box-head">
+                <span>TIM A (BIRU)</span>
+                <button id="btn-join-team-a" class="btn-mini" type="button">Gabung Tim A</button>
+              </div>
+              <div id="lobby-team-a-list" class="team-player-list"></div>
+            </div>
+            <div class="team-box team-b-box">
+              <div class="team-box-head">
+                <span>TIM B (MERAH)</span>
+                <button id="btn-join-team-b" class="btn-mini" type="button">Gabung Tim B</button>
+              </div>
+              <div id="lobby-team-b-list" class="team-player-list"></div>
+            </div>
+          </div>
+
+          <div class="lobby-elem-label">PILIH ELEMEN KAMU:</div>
+          <div class="element-grid" id="lobby-element-grid"></div>
+
+          <div class="lobby-bottom-actions">
+            <button id="btn-toggle-ready" class="btn-secondary" type="button">READY</button>
+            <button id="btn-start-match" class="btn-primary" type="button">MULAI PERTANDINGAN</button>
+          </div>
+          <div id="lobby-hint" class="net-msg"></div>
+        </div>
+      </div>
+
+      <!-- Post-Match Overlay -->
+      <div id="result-overlay" class="overlay-screen hidden">
+        <div class="menu-panel result-panel">
+          <div class="title-tag">PERTANDINGAN SELESAI</div>
+          <h1 id="result-title" class="game-title">TIM A MENANG!</h1>
+          <p id="result-sub" class="subtitle"></p>
+          <div class="lobby-bottom-actions">
+            <button id="btn-back-lobby" class="btn-primary" type="button">KEMBALI KE LOBBY</button>
+            <button id="btn-back-menu" class="btn-secondary" type="button">MENU UTAMA</button>
+          </div>
         </div>
       </div>
     </div>

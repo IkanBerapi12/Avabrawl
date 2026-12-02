@@ -9,11 +9,16 @@ import {
 } from './constants.js';
 
 export class Fighter {
-  constructor({ id, elementId, isDummy = false, spawnPos, scene }) {
+  constructor({ id, displayName, team = 'A', elementId, isDummy = false, isBot = false, spawnPos, scene }) {
     this.id = id;
+    this.displayName = displayName || id;
+    this.team = team;
     this.isDummy = isDummy;
+    this.isBot = isBot;
     this.scene = scene;
     this.position = spawnPos.clone();
+    this.netTargetPos = spawnPos.clone();
+    this.netTargetYaw = 0;
     this.velocity = new THREE.Vector3();
     this.facingAngle = 0;
 
@@ -42,11 +47,16 @@ export class Fighter {
     this.guard = this.stats.maxGuard;
     this.evadeStocks = this.stats.maxEvades;
     this.evadeTimer = 0;
+    this.ultCharge = 0;
+    this.skill1Cd = 0;
+    this.skill2Cd = 0;
     this.velocity.set(0, 0, 0);
 
     this.isGrounded = true;
     this.jumpsRemaining = 2;
     this.isGuarding = false;
+    this.isHovering = false;
+    this.isMovingInput = false;
     this.guardBrokenTimer = 0;
     this.hitStunTimer = 0;
     this.attackTimer = 0;
@@ -54,11 +64,23 @@ export class Fighter {
     this.comboStep = 0;
     this.comboResetTimer = 0;
     this.dashTimer = 0;
-    this.dashDir = new THREE.Vector3();
     this.invulnTimer = 0;
     this.hitFlashTimer = 0;
     this.animTime = 0;
     this.wallBounceLock = 0;
+    this.burnTimer = 0;
+    this.slowTimer = 0;
+    this.superArmorTimer = 0;
+    this.flameBreathTimer = 0;
+    this.group.visible = true;
+  }
+
+  isAlive() {
+    return this.hp > 0;
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
   }
 
   buildMesh() {
@@ -75,7 +97,7 @@ export class Fighter {
     const accentMat = new THREE.MeshStandardMaterial({
       color: this.stats.accent,
       emissive: this.stats.color,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.3,
       roughness: 0.3
     });
     const darkMat = new THREE.MeshStandardMaterial({
@@ -92,7 +114,7 @@ export class Fighter {
     this.group.add(torso);
     this.torso = torso;
 
-    // Head + Elemental Headband
+    // Head + Visor
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), darkMat);
     head.position.y = 2.15;
     head.castShadow = true;
@@ -102,7 +124,32 @@ export class Fighter {
     visor.position.set(0, 2.18, 0.31);
     this.group.add(visor);
 
-    // Arms (pivoted at shoulder)
+    // Element-specific silhouette detail
+    if (this.elementId === 'fire') {
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), accentMat);
+      crest.position.set(0, 2.65, -0.05);
+      this.group.add(crest);
+    } else if (this.elementId === 'water') {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.42), accentMat);
+      fin.position.set(0, 2.55, -0.1);
+      this.group.add(fin);
+    } else if (this.elementId === 'earth') {
+      const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.55), accentMat);
+      pauldronL.position.set(-0.62, 1.72, 0);
+      const pauldronR = pauldronL.clone();
+      pauldronR.position.x = 0.62;
+      this.group.add(pauldronL, pauldronR);
+    } else if (this.elementId === 'wind') {
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.35), accentMat);
+      wingL.position.set(-0.65, 1.55, -0.22);
+      wingL.rotation.z = 0.35;
+      const wingR = wingL.clone();
+      wingR.position.x = 0.65;
+      wingR.rotation.z = -0.35;
+      this.group.add(wingL, wingR);
+    }
+
+    // Arms
     this.leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), darkMat);
     this.leftArm.position.set(-0.62, 1.25, 0);
     this.leftArm.castShadow = true;
@@ -124,20 +171,35 @@ export class Fighter {
     this.rightLeg.castShadow = true;
     this.group.add(this.rightLeg);
 
-    // Ground aura ring
-    const auraGeo = new THREE.RingGeometry(0.62, 0.78, 24);
+    // Team ground ring (Team A = blue/cyan, Team B = red/orange)
+    const teamColor = this.team === 'A' ? '#3b82f6' : '#ef4444';
+    const auraGeo = new THREE.RingGeometry(0.64, 0.84, 24);
     const auraMat = new THREE.MeshBasicMaterial({
-      color: this.stats.color,
+      color: teamColor,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.65
+      opacity: 0.75
     });
     this.auraRing = new THREE.Mesh(auraGeo, auraMat);
     this.auraRing.rotation.x = -Math.PI / 2;
     this.auraRing.position.y = 0.03;
     this.group.add(this.auraRing);
 
-    // Guard Sphere (visible when holding Guard)
+    // Wind hover ring (under feet when hovering)
+    const hoverGeo = new THREE.RingGeometry(0.85, 1.15, 24);
+    const hoverMat = new THREE.MeshBasicMaterial({
+      color: '#e0f2fe',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.7
+    });
+    this.hoverRing = new THREE.Mesh(hoverGeo, hoverMat);
+    this.hoverRing.rotation.x = -Math.PI / 2;
+    this.hoverRing.position.y = 0.08;
+    this.hoverRing.visible = false;
+    this.group.add(this.hoverRing);
+
+    // Guard Sphere
     const shieldGeo = new THREE.SphereGeometry(1.35, 16, 12);
     const shieldMat = new THREE.MeshBasicMaterial({
       color: this.stats.accent,
@@ -163,14 +225,32 @@ export class Fighter {
     }
   }
 
-  updatePhysics(dt, arena, onWallBounce) {
+  getEffectiveMoveSpeed() {
+    let spd = this.stats.moveSpeed;
+    if (this.slowTimer > 0) spd *= 0.62;
+    if (this.isHovering) spd *= 1.15;
+    return spd;
+  }
+
+  updatePhysics(dt, arena, platforms = [], onWallBounce = null) {
     this.animTime += dt;
 
-    // Cooldowns & regen
+    if (!this.isAlive()) {
+      this.group.visible = false;
+      return;
+    }
+    this.group.visible = true;
+
+    // Timers & cooldowns
     if (this.guardBrokenTimer > 0) this.guardBrokenTimer = Math.max(0, this.guardBrokenTimer - dt);
-    if (this.hitStunTimer > 0) this.hitStunTimer = Math.max(0, this.hitStunTimer - dt);
+    if (this.hitStunTimer > 0) {
+      this.hitStunTimer = Math.max(0, this.hitStunTimer - dt);
+      if (this.hitStunTimer > 0) this.isHovering = false;
+    }
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - dt);
+    if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - dt);
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= dt;
       if (this.comboResetTimer <= 0) this.comboStep = 0;
@@ -179,12 +259,32 @@ export class Fighter {
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     if (this.wallBounceLock > 0) this.wallBounceLock = Math.max(0, this.wallBounceLock - dt);
+    if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
+    if (this.superArmorTimer > 0) this.superArmorTimer = Math.max(0, this.superArmorTimer - dt);
+    if (this.flameBreathTimer > 0) this.flameBreathTimer = Math.max(0, this.flameBreathTimer - dt);
 
-    // Passive Chi & Guard & Evade regeneration
+    // Fire Burn DoT
+    if (this.burnTimer > 0) {
+      this.burnTimer = Math.max(0, this.burnTimer - dt);
+      this.hp = Math.max(1, this.hp - 4.2 * dt);
+    }
+
+    // Wind Hover Chi Drain & Float
+    if (this.isHovering) {
+      this.chi -= 11 * dt;
+      if (this.chi <= 0 || this.guardBrokenTimer > 0) {
+        this.chi = Math.max(0, this.chi);
+        this.isHovering = false;
+      }
+    }
+
+    // Passive Guard, Chi & Evade regeneration
     if (!this.isGuarding && this.guardBrokenTimer <= 0) {
       this.guard = Math.min(this.stats.maxGuard, this.guard + 10 * dt);
     }
-    this.chi = Math.min(this.stats.maxChi, this.chi + 9 * dt);
+    if (!this.isHovering) {
+      this.chi = Math.min(this.stats.maxChi, this.chi + 9.5 * dt);
+    }
 
     if (this.evadeStocks < this.stats.maxEvades) {
       this.evadeTimer += dt;
@@ -194,12 +294,17 @@ export class Fighter {
       }
     }
 
-    // Gravity
+    // Gravity vs Wind Hover
     if (!this.isGrounded && this.dashTimer <= 0) {
-      this.velocity.y += GRAVITY * dt;
+      if (this.isHovering) {
+        // Gentle float hover at target height
+        this.velocity.y *= Math.exp(-8 * dt);
+      } else {
+        this.velocity.y += GRAVITY * dt;
+      }
     }
 
-    // Apply motion
+    const prevY = this.position.y;
     this.position.addScaledVector(this.velocity, dt);
 
     // Horizontal friction when stunned or idle
@@ -212,12 +317,32 @@ export class Fighter {
       }
     }
 
-    // Ground collision
-    if (this.position.y <= 0) {
-      this.position.y = 0;
+    // Ground & Earth Platform landing collisions
+    let supportY = 0;
+    for (const p of platforms) {
+      if (p.state !== 'placed') continue;
+      const halfW = p.width * 0.5 + 0.35;
+      const halfD = p.depth * 0.5 + 0.35;
+      if (
+        Math.abs(this.position.x - p.position.x) <= halfW &&
+        Math.abs(this.position.z - p.position.z) <= halfD
+      ) {
+        const topY = p.position.y + p.height;
+        if (prevY >= topY - 0.55 && this.position.y <= topY + 0.08 && this.velocity.y <= 0.5) {
+          supportY = Math.max(supportY, topY);
+        }
+      }
+    }
+
+    if (this.position.y <= supportY) {
+      this.position.y = supportY;
       if (this.velocity.y < 0) this.velocity.y = 0;
       this.isGrounded = true;
       this.jumpsRemaining = 2;
+      if (supportY === 0) {
+        // Keep hover off if landed on arena floor
+        this.isHovering = false;
+      }
     } else {
       this.isGrounded = false;
     }
@@ -230,24 +355,21 @@ export class Fighter {
       const normalX = -this.position.x / dist;
       const normalZ = -this.position.z / dist;
 
-      // Clamp back inside wall
       this.position.x = -normalX * maxR;
       this.position.z = -normalZ * maxR;
 
-      // Project velocity onto inward normal
       const vDotN = this.velocity.x * normalX + this.velocity.z * normalZ;
       const impactSpeed = -vDotN;
 
       if (vDotN < 0) {
-        // Reflect velocity
         this.velocity.x -= (1 + WALL_BOUNCE_RESTITUTION) * vDotN * normalX;
         this.velocity.z -= (1 + WALL_BOUNCE_RESTITUTION) * vDotN * normalZ;
       }
 
       if (impactSpeed >= WALL_BOUNCE_THRESHOLD && this.hitStunTimer > 0 && this.wallBounceLock <= 0) {
         this.wallBounceLock = 0.45;
-        this.velocity.y = Math.max(this.velocity.y, 6.5);
-        this.hitStunTimer = Math.max(this.hitStunTimer, 0.55);
+        this.velocity.y = Math.max(this.velocity.y, 6.8);
+        this.hitStunTimer = Math.max(this.hitStunTimer, 0.58);
         this.hp = Math.max(1, this.hp - WALL_BOUNCE_DAMAGE);
         this.hitFlashTimer = 0.18;
 
@@ -264,30 +386,67 @@ export class Fighter {
     this.syncVisuals();
   }
 
+  interpolateGuest(dt) {
+    this.animTime += dt;
+    if (!this.isAlive()) {
+      this.group.visible = false;
+      return;
+    }
+    this.group.visible = true;
+    const alpha = 1 - Math.exp(-18 * dt);
+    this.position.lerp(this.netTargetPos, alpha);
+
+    // Smooth angle lerp
+    let diff = this.netTargetYaw - this.facingAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.facingAngle += diff * alpha;
+
+    if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    this.syncVisuals();
+  }
+
   syncVisuals() {
     this.group.position.copy(this.position);
     this.group.rotation.y = this.facingAngle;
 
     this.guardSphere.visible = this.isGuarding && this.guardBrokenTimer <= 0;
+    this.hoverRing.visible = this.isHovering;
+    if (this.hoverRing.visible) {
+      this.hoverRing.rotation.z += 0.12;
+    }
 
-    // Hit flash tint
     if (this.hitFlashTimer > 0) {
       this.bodyMat.emissive.set('#ffffff');
-      this.bodyMat.emissiveIntensity = 0.8;
+      this.bodyMat.emissiveIntensity = 0.85;
+    } else if (this.superArmorTimer > 0) {
+      this.bodyMat.emissive.set('#f59e0b');
+      this.bodyMat.emissiveIntensity = 0.65;
     } else if (this.guardBrokenTimer > 0) {
       this.bodyMat.emissive.set('#ef4444');
-      this.bodyMat.emissiveIntensity = 0.45;
+      this.bodyMat.emissiveIntensity = 0.5;
+    } else if (this.burnTimer > 0) {
+      this.bodyMat.emissive.set('#ea580c');
+      this.bodyMat.emissiveIntensity = 0.4;
+    } else if (this.slowTimer > 0) {
+      this.bodyMat.emissive.set('#0ea5e9');
+      this.bodyMat.emissiveIntensity = 0.4;
     } else {
       this.bodyMat.emissive.set('#000000');
       this.bodyMat.emissiveIntensity = 0;
     }
 
-    // Procedural limbs animation
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-    if (this.attackTimer > 0) {
+    if (this.attackTimer > 0 || this.flameBreathTimer > 0) {
       this.rightArm.rotation.x = -1.65;
-      this.leftArm.rotation.x = -0.5;
+      this.leftArm.rotation.x = -0.9;
       this.torso.rotation.x = 0.25;
+    } else if (this.isHovering) {
+      this.torso.rotation.x = 0.18;
+      this.leftArm.rotation.x = 0.45;
+      this.rightArm.rotation.x = 0.45;
+      this.leftLeg.rotation.x = 0.22;
+      this.rightLeg.rotation.x = -0.15;
     } else if (this.dashTimer > 0) {
       this.torso.rotation.x = 0.45;
       this.leftArm.rotation.x = 0.8;
