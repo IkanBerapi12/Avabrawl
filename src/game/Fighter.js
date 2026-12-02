@@ -50,6 +50,7 @@ export class Fighter {
     this.ultCharge = 0;
     this.skill1Cd = 0;
     this.skill2Cd = 0;
+    this.skill3Cd = 0;
     this.velocity.set(0, 0, 0);
 
     this.isGrounded = true;
@@ -72,6 +73,12 @@ export class Fighter {
     this.slowTimer = 0;
     this.superArmorTimer = 0;
     this.flameBreathTimer = 0;
+    this.rockArmorTimer = 0;
+    this.airScooterTimer = 0;
+    this.fireJetTimer = 0;
+    this.bloodbentTimer = 0;
+    this.asphyxiateTimer = 0;
+    this.flightTimer = 0;
     this.group.visible = true;
   }
 
@@ -211,6 +218,37 @@ export class Fighter {
     this.guardSphere.position.y = 1.25;
     this.guardSphere.visible = false;
     this.group.add(this.guardSphere);
+
+    // Rock Armor Visual (Earth Skill 3)
+    this.rockArmorGroup = new THREE.Group();
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: '#57534e',
+      roughness: 0.9,
+      metalness: 0.15
+    });
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.18, 0.78), rockMat);
+    chestPlate.position.y = 1.25;
+    const armPlateL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.84, 0.38), rockMat);
+    armPlateL.position.set(-0.66, 1.25, 0);
+    const armPlateR = armPlateL.clone();
+    armPlateR.position.x = 0.66;
+    this.rockArmorGroup.add(chestPlate, armPlateL, armPlateR);
+    this.rockArmorGroup.visible = false;
+    this.group.add(this.rockArmorGroup);
+
+    // Air Scooter Sphere (Wind Skill 1)
+    this.scooterSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72, 12, 10),
+      new THREE.MeshBasicMaterial({
+        color: '#e0f2fe',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.78
+      })
+    );
+    this.scooterSphere.position.y = 0.55;
+    this.scooterSphere.visible = false;
+    this.group.add(this.scooterSphere);
   }
 
   getForwardVector() {
@@ -228,7 +266,9 @@ export class Fighter {
   getEffectiveMoveSpeed() {
     let spd = this.stats.moveSpeed;
     if (this.slowTimer > 0) spd *= 0.62;
-    if (this.isHovering) spd *= 1.15;
+    if (this.asphyxiateTimer > 0) spd *= 0.45;
+    if (this.isHovering || this.flightTimer > 0) spd *= 1.18;
+    if (this.airScooterTimer > 0) spd *= 1.55;
     return spd;
   }
 
@@ -245,12 +285,16 @@ export class Fighter {
     if (this.guardBrokenTimer > 0) this.guardBrokenTimer = Math.max(0, this.guardBrokenTimer - dt);
     if (this.hitStunTimer > 0) {
       this.hitStunTimer = Math.max(0, this.hitStunTimer - dt);
-      if (this.hitStunTimer > 0) this.isHovering = false;
+      if (this.hitStunTimer > 0) {
+        this.isHovering = false;
+        this.airScooterTimer = 0;
+      }
     }
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - dt);
     if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - dt);
+    if (this.skill3Cd > 0) this.skill3Cd = Math.max(0, this.skill3Cd - dt);
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= dt;
       if (this.comboResetTimer <= 0) this.comboStep = 0;
@@ -262,6 +306,24 @@ export class Fighter {
     if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
     if (this.superArmorTimer > 0) this.superArmorTimer = Math.max(0, this.superArmorTimer - dt);
     if (this.flameBreathTimer > 0) this.flameBreathTimer = Math.max(0, this.flameBreathTimer - dt);
+    if (this.rockArmorTimer > 0) {
+      this.rockArmorTimer = Math.max(0, this.rockArmorTimer - dt);
+      this.superArmorTimer = Math.max(this.superArmorTimer, 0.08);
+    }
+    if (this.airScooterTimer > 0) this.airScooterTimer = Math.max(0, this.airScooterTimer - dt);
+    if (this.fireJetTimer > 0) this.fireJetTimer = Math.max(0, this.fireJetTimer - dt);
+    if (this.bloodbentTimer > 0) {
+      this.bloodbentTimer = Math.max(0, this.bloodbentTimer - dt);
+      this.hitStunTimer = Math.max(this.hitStunTimer, 0.1);
+    }
+    if (this.asphyxiateTimer > 0) {
+      this.asphyxiateTimer = Math.max(0, this.asphyxiateTimer - dt);
+      this.hp = Math.max(1, this.hp - 5.5 * dt);
+    }
+    if (this.flightTimer > 0) {
+      this.flightTimer = Math.max(0, this.flightTimer - dt);
+      this.isHovering = true;
+    }
 
     // Fire Burn DoT
     if (this.burnTimer > 0) {
@@ -269,9 +331,9 @@ export class Fighter {
       this.hp = Math.max(1, this.hp - 4.2 * dt);
     }
 
-    // Wind Hover Chi Drain & Float
-    if (this.isHovering) {
-      this.chi -= 11 * dt;
+    // Wind Hover Chi Drain & Float (free during Ult Flight!)
+    if (this.isHovering && this.flightTimer <= 0) {
+      this.chi -= 10 * dt;
       if (this.chi <= 0 || this.guardBrokenTimer > 0) {
         this.chi = Math.max(0, this.chi);
         this.isHovering = false;
@@ -282,7 +344,7 @@ export class Fighter {
     if (!this.isGuarding && this.guardBrokenTimer <= 0) {
       this.guard = Math.min(this.stats.maxGuard, this.guard + 10 * dt);
     }
-    if (!this.isHovering) {
+    if (!this.isHovering || this.flightTimer > 0) {
       this.chi = Math.min(this.stats.maxChi, this.chi + 9.5 * dt);
     }
 
@@ -294,10 +356,11 @@ export class Fighter {
       }
     }
 
-    // Gravity vs Wind Hover
+    // Gravity vs Wind Hover vs Bloodbent suspension vs Fire Jets
     if (!this.isGrounded && this.dashTimer <= 0) {
-      if (this.isHovering) {
-        // Gentle float hover at target height
+      if (this.bloodbentTimer > 0) {
+        this.velocity.multiplyScalar(Math.exp(-8 * dt));
+      } else if (this.isHovering || this.fireJetTimer > 0) {
         this.velocity.y *= Math.exp(-8 * dt);
       } else {
         this.velocity.y += GRAVITY * dt;
@@ -415,10 +478,22 @@ export class Fighter {
     if (this.hoverRing.visible) {
       this.hoverRing.rotation.z += 0.12;
     }
+    this.rockArmorGroup.visible = this.rockArmorTimer > 0;
+    this.scooterSphere.visible = this.airScooterTimer > 0;
+    if (this.scooterSphere.visible) {
+      this.scooterSphere.rotation.x += 0.25;
+      this.scooterSphere.rotation.y += 0.2;
+    }
 
     if (this.hitFlashTimer > 0) {
       this.bodyMat.emissive.set('#ffffff');
       this.bodyMat.emissiveIntensity = 0.85;
+    } else if (this.bloodbentTimer > 0) {
+      this.bodyMat.emissive.set('#dc2626');
+      this.bodyMat.emissiveIntensity = 0.75;
+    } else if (this.asphyxiateTimer > 0) {
+      this.bodyMat.emissive.set('#6366f1');
+      this.bodyMat.emissiveIntensity = 0.65;
     } else if (this.superArmorTimer > 0) {
       this.bodyMat.emissive.set('#f59e0b');
       this.bodyMat.emissiveIntensity = 0.65;

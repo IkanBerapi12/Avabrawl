@@ -12,7 +12,8 @@ export class CombatSystem {
 
     this.projectiles = [];
     this.platforms = []; // Earth stone platforms (standable + pushable!)
-    this.vortices = []; // Fire tornadoes & Ultimates
+    this.vortices = []; // Fire tornadoes & Wind vortices
+    this.hazards = []; // Lavabending magma pools, Asphyxiation spheres, Lightning beams
     this.hitStopTimer = 0;
   }
 
@@ -35,6 +36,11 @@ export class CombatSystem {
       this.scene.remove(v.mesh);
     }
     this.vortices = [];
+
+    for (const h of this.hazards) {
+      this.scene.remove(h.mesh);
+    }
+    this.hazards = [];
   }
 
   getEnemies(attacker, allFighters) {
@@ -114,6 +120,23 @@ export class CombatSystem {
       }
     }
 
+    // Fire Shaolin Streams: 3rd combo hit fires a quick fireball!
+    if (attacker.elementId === 'fire' && attacker.comboStep === 3) {
+      this.spawnProjectile({
+        owner: attacker,
+        target: primaryTarget,
+        origin: attacker.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
+        dir: this.aimDirection(attacker, primaryTarget),
+        speed: 26,
+        damage: 7,
+        radius: 0.42,
+        color: '#ffbe0b',
+        shape: 'sphere',
+        life: 0.65,
+        knockSpeed: 13
+      });
+    }
+
     // Wind aerial slash bonus: fires short air crescent when hovering!
     if (attacker.elementId === 'wind' && attacker.isHovering) {
       this.spawnProjectile({
@@ -132,13 +155,15 @@ export class CombatSystem {
     }
 
     // Melee hit check against all enemy fighters in front/range
+    const meleeRange = attacker.elementId === 'water' ? 4.0 : 3.45;
+    const armorBonus = attacker.rockArmorTimer > 0 ? 1.45 : 1.0;
     const enemies = this.getEnemies(attacker, allFighters);
     for (const def of enemies) {
       const dist = attacker.position.distanceTo(def.position);
-      if (dist <= 3.45 && Math.abs(attacker.position.y - def.position.y) <= 2.6) {
+      if (dist <= meleeRange && Math.abs(attacker.position.y - def.position.y) <= 2.6) {
         const isFinisher = attacker.comboStep === 3;
-        const dmg = attacker.stats.attackDamage * (isFinisher ? 1.55 : 1);
-        const knockSpeed = isFinisher ? 21.5 : 5.5;
+        const dmg = attacker.stats.attackDamage * (isFinisher ? 1.55 : 1) * armorBonus;
+        const knockSpeed = (isFinisher ? 21.5 : 5.5) + (attacker.rockArmorTimer > 0 ? 4 : 0);
         const knockUp = isFinisher ? 5.6 : 1.5;
 
         this.applyHit({
@@ -150,7 +175,8 @@ export class CombatSystem {
           knockSpeed,
           knockUp,
           hitStun: isFinisher ? 0.56 : 0.3,
-          isHeavy: isFinisher
+          isHeavy: isFinisher || attacker.rockArmorTimer > 0,
+          applyBurn: attacker.elementId === 'fire' && isFinisher
         });
       }
     }
@@ -238,7 +264,7 @@ export class CombatSystem {
     return true;
   }
 
-  // ========= ELEMENTAL SPECIALIZATIONS (SKILL 1, SKILL 2, ULTIMATE) =========
+  // ========= ELEMENTAL SPECIALIZATIONS (SKILL 1, 2, 3, SUB-BENDING ULTIMATE) =========
 
   trySkill1(attacker, target, allFighters) {
     const s = attacker.stats;
@@ -258,84 +284,60 @@ export class CombatSystem {
     this.emitEvent({ type: 'skill_sfx', elementId: attacker.elementId });
 
     if (attacker.elementId === 'earth') {
-      // TANAH SKILL 1: Munculkan Platform Batu di depan (bisa diinjak atau dipukul meluncur!)
+      // TANAH SKILL 1: Pilar / Platform Batu (bisa dipijak atau dipukul meluncur!)
       const forward = attacker.getForwardVector();
       const spawnPos = attacker.position.clone().addScaledVector(forward, 3.2);
       spawnPos.y = Math.max(0, attacker.position.y);
       this.clampInsideArena(spawnPos, 2.2);
       this.spawnEarthPlatform(attacker, spawnPos);
     } else if (attacker.elementId === 'fire') {
-      // API SKILL 1: Semburan Api beruntun (Flame Breath)
-      attacker.flameBreathTimer = 0.72;
-      attacker.attackTimer = 0.72;
-      this.emitEvent({
-        type: 'callout',
-        text: 'SEMBURAN API!',
-        color: '#ff5722'
-      });
+      // API SKILL 1: Breath of Fire (Napas Naga)
+      attacker.flameBreathTimer = 0.78;
+      attacker.attackTimer = 0.78;
+      this.emitEvent({ type: 'callout', text: 'BREATH OF FIRE!', color: '#ff5722' });
     } else if (attacker.elementId === 'water') {
-      // AIR SKILL 1: Rentetan Peluru-Peluru Air (5 homing bolts!)
+      // AIR SKILL 1: Ice Spears & Discs (5 tombak es pelacak + slow)
       const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.45, 0));
       const baseDir = this.aimDirection(attacker, target);
       const right = new THREE.Vector3().crossVectors(baseDir, new THREE.Vector3(0, 1, 0)).normalize();
 
       for (let i = -2; i <= 2; i++) {
         const spreadOrigin = origin.clone().addScaledVector(right, i * 0.55);
-        spreadOrigin.y += Math.abs(i) * 0.15;
-        const dir = baseDir.clone().addScaledVector(right, i * 0.14).normalize();
+        spreadOrigin.y += Math.abs(i) * 0.14;
+        const dir = baseDir.clone().addScaledVector(right, i * 0.13).normalize();
         this.spawnProjectile({
           owner: attacker,
           target,
           origin: spreadOrigin,
           dir,
-          speed: 24,
-          damage: 4.5,
+          speed: 26,
+          damage: 4.8,
           radius: 0.34,
-          color: '#38bdf8',
-          shape: 'sphere',
+          color: '#bae6fd',
+          shape: 'spear',
           life: 1.5,
           knockSpeed: 7,
-          homing: 3.4,
+          homing: 3.6,
           applySlow: true
         });
       }
     } else if (attacker.elementId === 'wind') {
-      // ANGIN SKILL 1: Sky Hover Toggle + Air Launch Boost!
-      attacker.isHovering = !attacker.isHovering;
-      if (attacker.isHovering) {
-        if (attacker.isGrounded) {
-          attacker.position.y += 0.3;
-          attacker.velocity.y = 11.5;
-          attacker.isGrounded = false;
-        } else {
-          attacker.velocity.y = Math.max(4.5, attacker.velocity.y);
-        }
-        this.emitEvent({
-          type: 'vfx_shockwave',
-          x: attacker.position.x,
-          y: attacker.position.y + 0.1,
-          z: attacker.position.z,
-          color: '#e0f2fe',
-          scale: 3.0
-        });
-        // Small upward gust push to nearby enemies
-        for (const def of this.getEnemies(attacker, allFighters)) {
-          if (def.position.distanceTo(attacker.position) <= 4.0) {
-            const away = new THREE.Vector3().subVectors(def.position, attacker.position).setY(0).normalize();
-            this.applyHit({
-              attacker,
-              defender: def,
-              damage: 5,
-              guardDrain: 14,
-              knockDir: away,
-              knockSpeed: 8,
-              knockUp: 9,
-              hitStun: 0.35,
-              isHeavy: false
-            });
-          }
-        }
+      // ANGIN SKILL 1: Air Scooter (di darat) atau Toggle Sky Hover (di udara)
+      if (!attacker.isGrounded) {
+        attacker.isHovering = !attacker.isHovering;
+        if (attacker.isHovering) attacker.velocity.y = Math.max(4.0, attacker.velocity.y);
+      } else {
+        attacker.airScooterTimer = 3.2;
+        this.emitEvent({ type: 'callout', text: 'AIR SCOOTER!', color: '#38bdf8' });
       }
+      this.emitEvent({
+        type: 'vfx_shockwave',
+        x: attacker.position.x,
+        y: attacker.position.y + 0.1,
+        z: attacker.position.z,
+        color: '#e0f2fe',
+        scale: 2.8
+      });
     }
   }
 
@@ -358,7 +360,7 @@ export class CombatSystem {
     this.emitEvent({ type: 'skill_sfx', elementId: attacker.elementId });
 
     if (attacker.elementId === 'earth') {
-      // TANAH SKILL 2: Seismic Slam + Dorong Semua Platform Dekat ke Arah Musuh!
+      // TANAH SKILL 2: Earth Wave (Gelombang Seismik + luncurkan platform dekat!)
       attacker.superArmorTimer = 0.85;
       this.emitEvent({
         type: 'vfx_shockwave',
@@ -369,87 +371,162 @@ export class CombatSystem {
         scale: 5.5
       });
 
-      let pushedAny = false;
+      const dir = this.aimDirection(attacker, target).setY(0).normalize();
+      this.spawnProjectile({
+        owner: attacker,
+        target,
+        origin: attacker.position.clone().add(new THREE.Vector3(0, 0.7, 0)).addScaledVector(dir, 1.4),
+        dir,
+        speed: 22,
+        damage: 14,
+        radius: 1.4,
+        color: '#84cc16',
+        shape: 'wave',
+        life: 0.9,
+        knockSpeed: 19,
+        knockUp: 7.5,
+        pierce: true
+      });
+
       for (const pl of this.platforms) {
         if (pl.state === 'placed' && pl.position.distanceTo(attacker.position) <= 7.5) {
           this.launchPlatform(pl, attacker, target);
-          pushedAny = true;
-        }
-      }
-      // If no platform nearby, spawn & immediately hurl a boulder!
-      if (!pushedAny) {
-        const forward = attacker.getForwardVector();
-        const pl = this.spawnEarthPlatform(
-          attacker,
-          attacker.position.clone().addScaledVector(forward, 2.2)
-        );
-        this.launchPlatform(pl, attacker, target);
-      }
-
-      for (const def of this.getEnemies(attacker, allFighters)) {
-        if (def.position.distanceTo(attacker.position) <= 5.2) {
-          const dir = new THREE.Vector3().subVectors(def.position, attacker.position).setY(0).normalize();
-          this.applyHit({
-            attacker,
-            defender: def,
-            damage: 14,
-            guardDrain: 45,
-            knockDir: dir,
-            knockSpeed: 18,
-            knockUp: 7.5,
-            hitStun: 0.65,
-            isHeavy: true
-          });
         }
       }
     } else if (attacker.elementId === 'fire') {
-      // API SKILL 2: Tornado Api yang bergerak maju, menarik & mengangkat lawan!
+      // API SKILL 2: Tornado Api
       const forward = attacker.getForwardVector();
       const startPos = attacker.position.clone().addScaledVector(forward, 2.4);
       startPos.y = 0;
       this.spawnFireTornado(attacker, startPos, forward, 10.5, 2.8);
     } else if (attacker.elementId === 'water') {
-      // AIR SKILL 2: Gelombang Pasang lebar yang mendorong keras + Slow
+      // AIR SKILL 2: Water Whip (Cambuk Air panjang menarik/menghentak lawan)
+      const forward = attacker.getForwardVector();
+      for (let step = 1; step <= 4; step++) {
+        const p = attacker.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(forward, step * 1.6);
+        this.emitEvent({
+          type: 'vfx_burst',
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          color: '#06b6d4',
+          count: 5,
+          speed: 5
+        });
+      }
+      for (const def of this.getEnemies(attacker, allFighters)) {
+        const toDef = new THREE.Vector3().subVectors(def.position, attacker.position);
+        const dist = toDef.length();
+        toDef.y = 0;
+        if (dist <= 7.6 && toDef.lengthSq() > 0.01 && toDef.normalize().dot(forward) >= 0.45) {
+          const pullDir = new THREE.Vector3().subVectors(attacker.position, def.position).setY(0).normalize();
+          this.applyHit({
+            attacker,
+            defender: def,
+            damage: 11,
+            guardDrain: 24,
+            knockDir: pullDir,
+            knockSpeed: 14,
+            knockUp: 4.5,
+            hitStun: 0.5,
+            isHeavy: true,
+            applySlow: true
+          });
+        }
+      }
+    } else if (attacker.elementId === 'wind') {
+      // ANGIN SKILL 2: Air Blast (Ledakan Udara bertekanan tinggi -> Wall Bounce!)
+      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+      const dir = this.aimDirection(attacker, target);
+      this.spawnProjectile({
+        owner: attacker,
+        target,
+        origin: origin.clone().addScaledVector(dir, 1.2),
+        dir,
+        speed: 34,
+        damage: 13,
+        radius: 1.5,
+        color: '#e0f2fe',
+        shape: 'crescent',
+        life: 0.95,
+        knockSpeed: 25,
+        knockUp: 6.0,
+        pierce: true
+      });
+    }
+  }
+
+  trySkill3(attacker, target, allFighters) {
+    const s = attacker.stats;
+    if (
+      !attacker.isAlive() ||
+      attacker.hitStunTimer > 0 ||
+      attacker.guardBrokenTimer > 0 ||
+      attacker.skill3Cd > 0 ||
+      attacker.chi < s.skill3Cost
+    ) {
+      return;
+    }
+
+    attacker.chi -= s.skill3Cost;
+    attacker.skill3Cd = s.skill3Cd;
+    if (target && target.isAlive()) attacker.faceTarget(target.position);
+    this.emitEvent({ type: 'skill_sfx', elementId: attacker.elementId });
+
+    if (attacker.elementId === 'earth') {
+      // TANAH SKILL 3: Rock Armor (Armor Batu / Kristal)
+      attacker.rockArmorTimer = 5.5;
+      attacker.superArmorTimer = 5.5;
+      this.emitEvent({ type: 'callout', text: 'ROCK ARMOR!', color: '#84cc16' });
+      this.emitEvent({
+        type: 'vfx_shockwave',
+        x: attacker.position.x,
+        y: attacker.position.y + 0.15,
+        z: attacker.position.z,
+        color: '#d97706',
+        scale: 3.5
+      });
+    } else if (attacker.elementId === 'water') {
+      // AIR SKILL 3: Tidal Wave (Gelombang Pasang Besar)
       const dir = this.aimDirection(attacker, target).setY(0).normalize();
-      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.0, 0)).addScaledVector(dir, 1.5);
+      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.1, 0)).addScaledVector(dir, 1.6);
       this.spawnProjectile({
         owner: attacker,
         target,
         origin,
         dir,
-        speed: 21,
-        damage: 16,
-        radius: 1.85,
+        speed: 20,
+        damage: 17,
+        radius: 2.3,
         color: '#06b6d4',
         shape: 'wave',
-        life: 1.15,
-        knockSpeed: 23,
-        knockUp: 4.5,
+        life: 1.2,
+        knockSpeed: 24,
+        knockUp: 5.0,
         applySlow: true,
         pierce: true
       });
+      this.emitEvent({ type: 'callout', text: 'TIDAL WAVE!', color: '#06b6d4' });
+    } else if (attacker.elementId === 'fire') {
+      // API SKILL 3: Fire Jets (Propulsi Jet melesat di udara)
+      attacker.fireJetTimer = 0.62;
+      attacker.isGrounded = false;
+      attacker.position.y = Math.max(attacker.position.y, 0.5);
+      const dir =
+        target && target.isAlive()
+          ? new THREE.Vector3().subVectors(target.position, attacker.position).setY(0).normalize()
+          : attacker.getForwardVector();
+      attacker.velocity.x = dir.x * 27;
+      attacker.velocity.z = dir.z * 27;
+      attacker.velocity.y = 4.2;
+      this.emitEvent({ type: 'callout', text: 'FIRE JETS!', color: '#ff5722' });
     } else if (attacker.elementId === 'wind') {
-      // ANGIN SKILL 2: Twin Tempest Crescent (bisa dipakai sambil melayang!)
-      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.25, 0));
-      const baseDir = this.aimDirection(attacker, target);
-      const right = new THREE.Vector3().crossVectors(baseDir, new THREE.Vector3(0, 1, 0)).normalize();
-
-      for (const offset of [-0.9, 0.9]) {
-        this.spawnProjectile({
-          owner: attacker,
-          target,
-          origin: origin.clone().addScaledVector(right, offset),
-          dir: baseDir.clone().addScaledVector(right, offset * 0.08).normalize(),
-          speed: 32,
-          damage: 10.5,
-          radius: 1.1,
-          color: '#e0f2fe',
-          shape: 'crescent',
-          life: 1.0,
-          knockSpeed: 16,
-          knockUp: 7.0
-        });
-      }
+      // ANGIN SKILL 3: Tornado & Vortex (Menjebak & menerbangkan lawan)
+      const forward = attacker.getForwardVector();
+      const startPos = attacker.position.clone().addScaledVector(forward, 2.5);
+      startPos.y = 0;
+      this.spawnFireTornado(attacker, startPos, forward, 11.5, 3.2, '#38bdf8');
+      this.emitEvent({ type: 'callout', text: 'WIND VORTEX!', color: '#38bdf8' });
     }
   }
 
@@ -470,98 +547,112 @@ export class CombatSystem {
     this.emitEvent({ type: 'skill_sfx', elementId: attacker.elementId });
     this.emitEvent({
       type: 'callout',
-      text: `${attacker.stats.ultName.toUpperCase()}!`,
+      text: `SUB-BENDING: ${attacker.stats.ultName.toUpperCase()}!`,
       color: attacker.stats.color
     });
 
-    if (attacker.elementId === 'fire') {
-      // Inferno Nova + 2 Tornado Api
-      this.emitEvent({
-        type: 'vfx_shockwave',
-        x: attacker.position.x,
-        y: attacker.position.y + 0.2,
-        z: attacker.position.z,
-        color: '#ff5722',
-        scale: 8.5
-      });
-      const f = attacker.getForwardVector();
-      const leftDir = f.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
-      const rightDir = f.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.35);
-      this.spawnFireTornado(attacker, attacker.position.clone().addScaledVector(leftDir, 2.2), leftDir, 12, 3.2);
-      this.spawnFireTornado(attacker, attacker.position.clone().addScaledVector(rightDir, 2.2), rightDir, 12, 3.2);
-    } else if (attacker.elementId === 'water') {
-      // Maelstrom: Heal team + 8 homing water bolts
-      for (const ally of this.getAllies(attacker, allFighters)) {
-        ally.hp = Math.min(ally.stats.maxHp, ally.hp + 24);
-        this.emitEvent({
-          type: 'vfx_burst',
-          x: ally.position.x,
-          y: ally.position.y + 1.2,
-          z: ally.position.z,
-          color: '#22c55e',
-          count: 14,
-          speed: 8
-        });
-      }
-      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.7, 0));
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * Math.PI * 2;
-        const dir = new THREE.Vector3(Math.cos(ang), 0.15, Math.sin(ang)).normalize();
-        this.spawnProjectile({
-          owner: attacker,
-          target,
-          origin: origin.clone().addScaledVector(dir, 1.1),
-          dir,
-          speed: 25,
-          damage: 6.5,
-          radius: 0.42,
-          color: '#7dd3fc',
-          shape: 'sphere',
-          life: 1.9,
-          knockSpeed: 12,
-          homing: 5.5,
-          applySlow: true
-        });
-      }
-    } else if (attacker.elementId === 'earth') {
-      // Tectonic Quake: 3 pillars + huge shockwave
-      attacker.superArmorTimer = 1.6;
-      this.emitEvent({
-        type: 'vfx_shockwave',
-        x: attacker.position.x,
-        y: 0.2,
-        z: attacker.position.z,
-        color: '#84cc16',
-        scale: 9.0
-      });
-      for (let i = 0; i < 3; i++) {
-        const ang = attacker.facingAngle + (i - 1) * 0.7;
-        const pos = attacker.position.clone().add(new THREE.Vector3(Math.sin(ang) * 4, 0, Math.cos(ang) * 4));
-        this.clampInsideArena(pos, 2.2);
-        const pl = this.spawnEarthPlatform(attacker, pos);
-        this.launchPlatform(pl, attacker, target);
-      }
+    if (attacker.elementId === 'water') {
+      // SUB-BENDING AIR: Bloodbending (Bekukan & angkat lawan lalu banting!)
       for (const def of this.getEnemies(attacker, allFighters)) {
-        if (def.position.distanceTo(attacker.position) <= 8.5) {
-          const dir = new THREE.Vector3().subVectors(def.position, attacker.position).setY(0).normalize();
+        if (def.position.distanceTo(attacker.position) <= 13.5) {
+          def.bloodbentTimer = 1.45;
+          def.isGuarding = false;
+          def.position.y += 2.6;
+          def.velocity.set(0, 1.5, 0);
+          const slamDir = new THREE.Vector3().subVectors(def.position, attacker.position).setY(0).normalize();
           this.applyHit({
             attacker,
             defender: def,
             damage: 24,
-            guardDrain: 80,
-            knockDir: dir,
-            knockSpeed: 26,
-            knockUp: 9.5,
-            hitStun: 0.85,
-            isHeavy: true
+            guardDrain: 100,
+            knockDir: slamDir,
+            knockSpeed: 22,
+            knockUp: 4,
+            hitStun: 1.5,
+            isHeavy: true,
+            applySlow: true
           });
         }
       }
+    } else if (attacker.elementId === 'earth') {
+      // SUB-BENDING TANAH: Lavabending (Kolam Magma Cair + Batu Lava)
+      this.spawnHazard({
+        owner: attacker,
+        kind: 'lava',
+        pos: attacker.position.clone().setY(0),
+        radius: 6.2,
+        life: 6.0,
+        color: '#f97316'
+      });
+      for (let i = -1; i <= 1; i += 2) {
+        const ang = attacker.facingAngle + i * 0.35;
+        const dir = new THREE.Vector3(Math.sin(ang), 0.15, Math.cos(ang)).normalize();
+        this.spawnProjectile({
+          owner: attacker,
+          target,
+          origin: attacker.position.clone().add(new THREE.Vector3(0, 1.5, 0)),
+          dir,
+          speed: 22,
+          damage: 15,
+          radius: 0.85,
+          color: '#ea580c',
+          shape: 'sphere',
+          life: 1.3,
+          knockSpeed: 20,
+          knockUp: 6.5
+        });
+      }
+    } else if (attacker.elementId === 'fire') {
+      // SUB-BENDING API: Lightning Generation (Sambaran Petir Tegangan Tinggi Instan)
+      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.45, 0));
+      const dir = this.aimDirection(attacker, target);
+      const beamCenter = origin.clone().addScaledVector(dir, 12);
+      this.spawnHazard({
+        owner: attacker,
+        kind: 'lightning',
+        pos: beamCenter,
+        dir,
+        radius: 1.2,
+        life: 0.35,
+        color: '#38bdf8'
+      });
+
+      for (const def of this.getEnemies(attacker, allFighters)) {
+        const toDef = def.position.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(origin);
+        const proj = toDef.dot(dir);
+        if (proj >= 0 && proj <= 26) {
+          const perp = toDef.clone().addScaledVector(dir, -proj).length();
+          if (perp <= 2.3) {
+            this.applyHit({
+              attacker,
+              defender: def,
+              damage: 30,
+              guardDrain: 100,
+              knockDir: dir.clone().setY(0).normalize(),
+              knockSpeed: 27,
+              knockUp: 7.0,
+              hitStun: 0.9,
+              isHeavy: true
+            });
+          }
+        }
+      }
     } else if (attacker.elementId === 'wind') {
-      // Sky Hurricane: Dash + huge vortex lifting foes
+      // SUB-BENDING UDARA: Asphyxiation & Flight
+      attacker.flightTimer = 6.5;
       attacker.isHovering = true;
-      attacker.position.y = Math.max(attacker.position.y, 2.5);
-      this.spawnFireTornado(attacker, attacker.position.clone(), attacker.getForwardVector(), 14, 3.0, '#38bdf8');
+      attacker.position.y = Math.max(attacker.position.y, 2.2);
+      const vacPos = target && target.isAlive()
+        ? target.position.clone().setY(1.2)
+        : attacker.position.clone().addScaledVector(attacker.getForwardVector(), 6).setY(1.2);
+      this.spawnHazard({
+        owner: attacker,
+        kind: 'vacuum',
+        pos: vacPos,
+        radius: 4.5,
+        life: 4.2,
+        color: '#818cf8'
+      });
     }
   }
 
@@ -685,6 +776,48 @@ export class CombatSystem {
     });
   }
 
+  spawnHazard({ owner, kind, pos, dir = null, radius = 5.0, life = 4.0, color = '#f97316' }) {
+    const id = nextObjId++;
+    let mesh;
+    if (kind === 'lava') {
+      const geo = new THREE.CylinderGeometry(radius, radius, 0.2, 24);
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72 });
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos.x, 0.08, pos.z);
+    } else if (kind === 'vacuum') {
+      const geo = new THREE.SphereGeometry(radius, 18, 14);
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.5
+      });
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(pos);
+    } else {
+      // Lightning beam
+      const geo = new THREE.BoxGeometry(0.45, 0.45, 25);
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(pos);
+      if (dir) mesh.lookAt(pos.clone().add(dir));
+    }
+    this.scene.add(mesh);
+
+    this.hazards.push({
+      id,
+      owner,
+      kind,
+      mesh,
+      position: pos.clone(),
+      dir: dir ? dir.clone() : new THREE.Vector3(0, 0, 1),
+      radius,
+      life,
+      tickTimer: 0,
+      color
+    });
+  }
+
   spawnProjectile({
     owner,
     target,
@@ -708,6 +841,9 @@ export class CombatSystem {
       geo = new THREE.BoxGeometry(radius * 2.2, 0.25, radius * 0.9);
     } else if (shape === 'wave') {
       geo = new THREE.BoxGeometry(radius * 2.1, 1.8, 1.0);
+    } else if (shape === 'spear') {
+      geo = new THREE.ConeGeometry(radius * 0.8, radius * 3.8, 6);
+      geo.rotateX(Math.PI / 2);
     } else {
       geo = new THREE.SphereGeometry(radius, 10, 8);
     }
@@ -811,7 +947,8 @@ export class CombatSystem {
       return;
     }
 
-    defender.hp = Math.max(0, defender.hp - damage);
+    const finalDamage = defender.rockArmorTimer > 0 ? damage * 0.65 : damage;
+    defender.hp = Math.max(0, defender.hp - finalDamage);
     defender.hitFlashTimer = 0.14;
 
     if (applyBurn) defender.burnTimer = 3.2;
@@ -994,6 +1131,123 @@ export class CombatSystem {
       }
     }
 
+    // 1b. Update Fire Jets & Air Scooter contact hits
+    for (const f of allFighters) {
+      if (!f.isAlive()) continue;
+      if (f.fireJetTimer > 0) {
+        if (Math.random() < 0.75) {
+          this.emitEvent({
+            type: 'vfx_burst',
+            x: f.position.x,
+            y: f.position.y + 0.5,
+            z: f.position.z,
+            color: '#ff5722',
+            count: 3,
+            speed: 6
+          });
+        }
+        if (!f._jetTick) f._jetTick = 0;
+        f._jetTick -= dt;
+        if (f._jetTick <= 0) {
+          f._jetTick = 0.18;
+          for (const def of this.getEnemies(f, allFighters)) {
+            if (def.position.distanceTo(f.position) <= 2.3) {
+              const dir = f.getForwardVector();
+              this.applyHit({
+                attacker: f,
+                defender: def,
+                damage: 8.5,
+                guardDrain: 20,
+                knockDir: dir,
+                knockSpeed: 15,
+                knockUp: 4.5,
+                hitStun: 0.38,
+                isHeavy: false,
+                applyBurn: true
+              });
+            }
+          }
+        }
+      }
+      if (f.airScooterTimer > 0) {
+        if (!f._scootTick) f._scootTick = 0;
+        f._scootTick -= dt;
+        if (f._scootTick <= 0) {
+          f._scootTick = 0.28;
+          for (const def of this.getEnemies(f, allFighters)) {
+            if (def.position.distanceTo(f.position) <= 2.2) {
+              const dir = new THREE.Vector3().subVectors(def.position, f.position).setY(0).normalize();
+              this.applyHit({
+                attacker: f,
+                defender: def,
+                damage: 7.5,
+                guardDrain: 18,
+                knockDir: dir,
+                knockSpeed: 16,
+                knockUp: 5.0,
+                hitStun: 0.35,
+                isHeavy: false
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 1c. Update Lavabending & Asphyxiation & Lightning hazards
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.life -= dt;
+      if (h.kind === 'vacuum') {
+        h.mesh.rotation.y += 4 * dt;
+      }
+      if (h.kind === 'lava' || h.kind === 'vacuum') {
+        h.tickTimer -= dt;
+        if (h.tickTimer <= 0) {
+          h.tickTimer = 0.35;
+          for (const def of this.getEnemies(h.owner, allFighters)) {
+            const d = Math.hypot(def.position.x - h.position.x, def.position.z - h.position.z);
+            if (d <= h.radius) {
+              if (h.kind === 'lava' && def.position.y <= 1.2) {
+                const away = new THREE.Vector3().subVectors(def.position, h.position).setY(0).normalize();
+                this.applyHit({
+                  attacker: h.owner,
+                  defender: def,
+                  damage: 5.5,
+                  guardDrain: 10,
+                  knockDir: away,
+                  knockSpeed: 8,
+                  knockUp: 5.5,
+                  hitStun: 0.25,
+                  isHeavy: false,
+                  applyBurn: true
+                });
+              } else if (h.kind === 'vacuum') {
+                def.asphyxiateTimer = 0.6;
+                const pull = new THREE.Vector3().subVectors(h.position, def.position).setY(0).normalize();
+                def.velocity.x += pull.x * 8;
+                def.velocity.z += pull.z * 8;
+              }
+            }
+          }
+        }
+      }
+      if (h.life <= 0) {
+        if (h.kind === 'vacuum') {
+          this.emitEvent({
+            type: 'vfx_shockwave',
+            x: h.position.x,
+            y: 0.2,
+            z: h.position.z,
+            color: '#818cf8',
+            scale: 5.5
+          });
+        }
+        this.scene.remove(h.mesh);
+        this.hazards.splice(i, 1);
+      }
+    }
+
     // 4. Update Projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
@@ -1094,11 +1348,42 @@ export class CombatSystem {
       obj.mesh.rotation.y = item.ry || 0;
     });
 
+    this.syncVisualList(this.hazards, snapshot.hazards || [], (item) => {
+      let mesh;
+      if (item.k === 'lava') {
+        mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(item.r, item.r, 0.2, 24),
+          new THREE.MeshBasicMaterial({ color: item.c, transparent: true, opacity: 0.72 })
+        );
+        mesh.position.set(item.x, 0.08, item.z);
+      } else if (item.k === 'vacuum') {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(item.r, 18, 14),
+          new THREE.MeshBasicMaterial({ color: item.c, wireframe: true, transparent: true, opacity: 0.5 })
+        );
+        mesh.position.set(item.x, item.y, item.z);
+      } else {
+        mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.45, 25),
+          new THREE.MeshBasicMaterial({ color: item.c, transparent: true, opacity: 0.95 })
+        );
+        mesh.position.set(item.x, item.y, item.z);
+        mesh.lookAt(item.x + item.dx, item.y + item.dy, item.z + item.dz);
+      }
+      this.scene.add(mesh);
+      return { id: item.id, mesh };
+    }, (obj, item) => {
+      if (item.k === 'vacuum') obj.mesh.rotation.y += 0.15;
+    });
+
     this.syncVisualList(this.projectiles, snapshot.projectiles || [], (item) => {
       let geo;
       if (item.sh === 'crescent') geo = new THREE.BoxGeometry(item.r * 2.2, 0.25, item.r * 0.9);
       else if (item.sh === 'wave') geo = new THREE.BoxGeometry(item.r * 2.1, 1.8, 1.0);
-      else geo = new THREE.SphereGeometry(item.r, 10, 8);
+      else if (item.sh === 'spear') {
+        geo = new THREE.ConeGeometry(item.r * 0.8, item.r * 3.8, 6);
+        geo.rotateX(Math.PI / 2);
+      } else geo = new THREE.SphereGeometry(item.r, 10, 8);
       const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: item.c }));
       this.scene.add(mesh);
       return { id: item.id, mesh };

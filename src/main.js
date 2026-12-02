@@ -56,6 +56,9 @@ const hudSkill1Cd = document.getElementById('hud-skill1-cd');
 const hudSkill2El = document.getElementById('hud-skill2');
 const hudSkill2Name = document.getElementById('hud-skill2-name');
 const hudSkill2Cd = document.getElementById('hud-skill2-cd');
+const hudSkill3El = document.getElementById('hud-skill3');
+const hudSkill3Name = document.getElementById('hud-skill3-name');
+const hudSkill3Cd = document.getElementById('hud-skill3-cd');
 const hudUltEl = document.getElementById('hud-ult');
 const hudUltName = document.getElementById('hud-ult-name');
 const hudUltCd = document.getElementById('hud-ult-cd');
@@ -262,13 +265,14 @@ function renderElementGrid(container, onPick) {
     card.className = `element-card ${id === selectedElement ? 'selected' : ''}`;
     card.style.setProperty('--elem-color', elem.color);
     card.innerHTML = `
-      <span class="elem-badge">${elem.label}</span>
+      <span class="elem-badge">${elem.label} • ${elem.style}</span>
       <div class="elem-char-name">${elem.fighterName}</div>
       <div class="elem-role">${elem.role}</div>
       <div class="elem-stats">
         <b>U:</b> ${elem.skill1Name}<br/>
         <b>H:</b> ${elem.skill2Name}<br/>
-        ${elem.summary}
+        <b>K:</b> ${elem.skill3Name}<br/>
+        <b>Ult:</b> ${elem.ultName}
       </div>
     `;
     card.addEventListener('click', () => {
@@ -599,6 +603,7 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'Space') localEdgeBits |= INPUT_BITS.JUMP;
   else if (code === 'KeyJ') localEdgeBits |= INPUT_BITS.MELEE;
+  else if (code === 'KeyK') localEdgeBits |= INPUT_BITS.SKILL3;
   else if (code === 'KeyL') localEdgeBits |= INPUT_BITS.DASH;
   else if (code === 'KeyO') localEdgeBits |= INPUT_BITS.EVADE;
   else if (code === 'KeyU') localEdgeBits |= INPUT_BITS.SKILL1;
@@ -617,9 +622,9 @@ window.addEventListener('keydown', (e) => {
       fighters[1]?.position.set(0, 0, -10);
       combat.clearAll();
       showCallout('ARENA RESET', '#38bdf8');
-    } else if (code === 'Digit1') switchSoloElement('fire');
-    else if (code === 'Digit2') switchSoloElement('water');
-    else if (code === 'Digit3') switchSoloElement('earth');
+    } else if (code === 'Digit1') switchSoloElement('water');
+    else if (code === 'Digit2') switchSoloElement('earth');
+    else if (code === 'Digit3') switchSoloElement('fire');
     else if (code === 'Digit4') switchSoloElement('wind');
   }
 });
@@ -701,6 +706,7 @@ function applyFighterControls(fighter, bits, edges, target, camYaw) {
   if (edges & INPUT_BITS.DASH) combat.tryChiDash(fighter, target);
   if (edges & INPUT_BITS.SKILL1) combat.trySkill1(fighter, target, fighters);
   if (edges & INPUT_BITS.SKILL2) combat.trySkill2(fighter, target, fighters);
+  if (edges & INPUT_BITS.SKILL3) combat.trySkill3(fighter, target, fighters);
   if (edges & INPUT_BITS.ULT) combat.tryUltimate(fighter, target, fighters);
 }
 
@@ -742,6 +748,9 @@ function updateSoloBot(bot, target, dt) {
         botAiTimer = 1.1;
       } else if (dist > 6.5 && bot.skill2Cd <= 0 && bot.chi >= bot.stats.skill2Cost) {
         combat.trySkill2(bot, target, fighters);
+        botAiTimer = 1.3;
+      } else if (bot.skill3Cd <= 0 && bot.chi >= bot.stats.skill3Cost) {
+        combat.trySkill3(bot, target, fighters);
         botAiTimer = 1.3;
       } else {
         botAiTimer = 0.45;
@@ -791,6 +800,7 @@ function broadcastHostSnapshot() {
     ev: f.evadeStocks,
     s1: +f.skill1Cd.toFixed(1),
     s2: +f.skill2Cd.toFixed(1),
+    s3: +f.skill3Cd.toFixed(1),
     vx: +f.velocity.x.toFixed(1),
     vz: +f.velocity.z.toFixed(1),
     grd: f.isGuarding ? 1 : 0,
@@ -801,7 +811,11 @@ function broadcastHostSnapshot() {
     gb: f.guardBrokenTimer > 0 ? 1 : 0,
     sa: f.superArmorTimer > 0 ? 1 : 0,
     brn: f.burnTimer > 0 ? 1 : 0,
-    slw: f.slowTimer > 0 ? 1 : 0
+    slw: f.slowTimer > 0 ? 1 : 0,
+    ra: f.rockArmorTimer > 0 ? 1 : 0,
+    sc: f.airScooterTimer > 0 ? 1 : 0,
+    bl: f.bloodbentTimer > 0 ? 1 : 0,
+    ax: f.asphyxiateTimer > 0 ? 1 : 0
   }));
 
   const pSnap = combat.platforms.map((p) => ({
@@ -819,6 +833,19 @@ function broadcastHostSnapshot() {
     z: +v.position.z.toFixed(2),
     ry: +v.mesh.rotation.y.toFixed(2),
     c: v.color
+  }));
+
+  const hSnap = combat.hazards.map((h) => ({
+    id: h.id,
+    k: h.kind,
+    x: +h.position.x.toFixed(2),
+    y: +h.position.y.toFixed(2),
+    z: +h.position.z.toFixed(2),
+    dx: +h.dir.x.toFixed(2),
+    dy: +h.dir.y.toFixed(2),
+    dz: +h.dir.z.toFixed(2),
+    r: h.radius,
+    c: h.color
   }));
 
   const projSnap = combat.projectiles.map((pr) => ({
@@ -839,6 +866,7 @@ function broadcastHostSnapshot() {
     fighters: fSnap,
     platforms: pSnap,
     vortices: vSnap,
+    hazards: hSnap,
     projectiles: projSnap
   });
 }
@@ -858,6 +886,7 @@ function applyGuestSnapshot(snap) {
     f.evadeStocks = s.ev;
     f.skill1Cd = s.s1;
     f.skill2Cd = s.s2;
+    f.skill3Cd = s.s3 || 0;
     f.velocity.set(s.vx, 0, s.vz);
     f.isGuarding = !!s.grd;
     f.isHovering = !!s.hov;
@@ -868,6 +897,10 @@ function applyGuestSnapshot(snap) {
     f.superArmorTimer = s.sa ? 0.1 : 0;
     f.burnTimer = s.brn ? 0.1 : 0;
     f.slowTimer = s.slw ? 0.1 : 0;
+    f.rockArmorTimer = s.ra ? 0.1 : 0;
+    f.airScooterTimer = s.sc ? 0.1 : 0;
+    f.bloodbentTimer = s.bl ? 0.1 : 0;
+    f.asphyxiateTimer = s.ax ? 0.1 : 0;
   }
   combat.syncGuestObjects(snap);
 }
@@ -897,6 +930,11 @@ function updateHudAndNameplates() {
   hudSkill2Cd.textContent = localFighter.skill2Cd > 0 ? `${localFighter.skill2Cd.toFixed(1)}s` : 'READY';
   hudSkill2Cd.classList.toggle('cooling', localFighter.skill2Cd > 0);
   hudSkill2El.classList.toggle('ready', localFighter.skill2Cd <= 0 && localFighter.chi >= s.skill2Cost);
+
+  hudSkill3Name.textContent = s.skill3Name;
+  hudSkill3Cd.textContent = localFighter.skill3Cd > 0 ? `${localFighter.skill3Cd.toFixed(1)}s` : 'READY';
+  hudSkill3Cd.classList.toggle('cooling', localFighter.skill3Cd > 0);
+  hudSkill3El.classList.toggle('ready', localFighter.skill3Cd <= 0 && localFighter.chi >= s.skill3Cost);
 
   hudUltName.textContent = s.ultName;
   hudUltCd.textContent = localFighter.ultCharge >= 100 ? 'READY!' : `${Math.floor(localFighter.ultCharge)}%`;
