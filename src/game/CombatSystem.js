@@ -552,89 +552,146 @@ export class CombatSystem {
     });
 
     if (attacker.elementId === 'water') {
-      // SUB-BENDING AIR: Bloodbending (Bekukan & angkat lawan lalu banting!)
+      // SUB-BENDING AIR: Bloodbending (Angkat & Remas di udara lalu Banting + Heal Ally!)
+      for (const ally of this.getAllies(attacker, allFighters)) {
+        ally.hp = Math.min(ally.stats.maxHp, ally.hp + 18);
+      }
+
       for (const def of this.getEnemies(attacker, allFighters)) {
-        if (def.position.distanceTo(attacker.position) <= 13.5) {
-          def.bloodbentTimer = 1.45;
+        if (def.position.distanceTo(attacker.position) <= 16.5) {
+          def.bloodbentTimer = 1.35;
           def.isGuarding = false;
-          def.position.y += 2.6;
-          def.velocity.set(0, 1.5, 0);
-          const slamDir = new THREE.Vector3().subVectors(def.position, attacker.position).setY(0).normalize();
-          this.applyHit({
-            attacker,
-            defender: def,
-            damage: 24,
-            guardDrain: 100,
-            knockDir: slamDir,
-            knockSpeed: 22,
-            knockUp: 4,
-            hitStun: 1.5,
-            isHeavy: true,
-            applySlow: true
+          def.hitStunTimer = 1.4;
+          def.position.y = Math.max(def.position.y, 3.2);
+          def.velocity.set(0, 0, 0);
+
+          this.spawnHazard({
+            owner: attacker,
+            victim: def,
+            kind: 'bloodgrip',
+            pos: def.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
+            radius: 1.85,
+            life: 1.25,
+            color: '#dc2626'
           });
         }
       }
     } else if (attacker.elementId === 'earth') {
-      // SUB-BENDING TANAH: Lavabending (Kolam Magma Cair + Batu Lava)
+      // SUB-BENDING TANAH: Lavabending (Erupsi Magma di bawah target + Kolam Lava + 3 Batu Magma)
+      const eruptPos =
+        target && target.isAlive()
+          ? target.position.clone().setY(0)
+          : attacker.position.clone().addScaledVector(attacker.getForwardVector(), 6).setY(0);
+      this.clampInsideArena(eruptPos, 3.0);
+
       this.spawnHazard({
         owner: attacker,
         kind: 'lava',
-        pos: attacker.position.clone().setY(0),
-        radius: 6.2,
-        life: 6.0,
+        pos: eruptPos,
+        radius: 7.8,
+        life: 6.5,
         color: '#f97316'
       });
-      for (let i = -1; i <= 1; i += 2) {
-        const ang = attacker.facingAngle + i * 0.35;
-        const dir = new THREE.Vector3(Math.sin(ang), 0.15, Math.cos(ang)).normalize();
+
+      this.emitEvent({
+        type: 'vfx_shockwave',
+        x: eruptPos.x,
+        y: 0.25,
+        z: eruptPos.z,
+        color: '#f97316',
+        scale: 8.5
+      });
+
+      // Instant magma eruption hit
+      for (const def of this.getEnemies(attacker, allFighters)) {
+        if (Math.hypot(def.position.x - eruptPos.x, def.position.z - eruptPos.z) <= 7.8) {
+          const away = new THREE.Vector3().subVectors(def.position, eruptPos).setY(0);
+          if (away.lengthSq() < 0.01) away.copy(attacker.getForwardVector());
+          away.normalize();
+          this.applyHit({
+            attacker,
+            defender: def,
+            damage: 22,
+            guardDrain: 75,
+            knockDir: away,
+            knockSpeed: 12,
+            knockUp: 11.5,
+            hitStun: 0.75,
+            isHeavy: true,
+            applyBurn: true
+          });
+        }
+      }
+
+      // 3 Converging Molten Boulders toward target
+      const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+      const baseDir = this.aimDirection(attacker, target);
+      for (let i = -1; i <= 1; i++) {
+        const dir = baseDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), i * 0.22).normalize();
         this.spawnProjectile({
           owner: attacker,
           target,
-          origin: attacker.position.clone().add(new THREE.Vector3(0, 1.5, 0)),
+          origin: origin.clone().addScaledVector(dir, 1.2),
           dir,
-          speed: 22,
-          damage: 15,
-          radius: 0.85,
+          speed: 24,
+          damage: 14,
+          radius: 0.95,
           color: '#ea580c',
           shape: 'sphere',
-          life: 1.3,
-          knockSpeed: 20,
-          knockUp: 6.5
+          life: 1.5,
+          knockSpeed: 21,
+          knockUp: 6.5,
+          homing: 3.8
         });
       }
     } else if (attacker.elementId === 'fire') {
-      // SUB-BENDING API: Lightning Generation (Sambaran Petir Tegangan Tinggi Instan)
+      // SUB-BENDING API: Lightning Generation + Blue Fire Impact Nova!
       const origin = attacker.position.clone().add(new THREE.Vector3(0, 1.45, 0));
       const dir = this.aimDirection(attacker, target);
-      const beamCenter = origin.clone().addScaledVector(dir, 12);
+      const beamCenter = origin.clone().addScaledVector(dir, 14);
       this.spawnHazard({
         owner: attacker,
         kind: 'lightning',
         pos: beamCenter,
         dir,
-        radius: 1.2,
-        life: 0.35,
+        radius: 1.6,
+        life: 0.48,
         color: '#38bdf8'
       });
 
+      const impactPos =
+        target && target.isAlive()
+          ? target.position.clone()
+          : origin.clone().addScaledVector(dir, 12).setY(0);
+      this.emitEvent({
+        type: 'vfx_shockwave',
+        x: impactPos.x,
+        y: Math.max(0.2, impactPos.y + 0.3),
+        z: impactPos.z,
+        color: '#38bdf8',
+        scale: 7.5
+      });
+
+      this.hitStopTimer = 0.11;
       for (const def of this.getEnemies(attacker, allFighters)) {
         const toDef = def.position.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(origin);
         const proj = toDef.dot(dir);
-        if (proj >= 0 && proj <= 26) {
-          const perp = toDef.clone().addScaledVector(dir, -proj).length();
-          if (perp <= 2.3) {
-            this.applyHit({
-              attacker,
-              defender: def,
-              damage: 30,
-              guardDrain: 100,
-              knockDir: dir.clone().setY(0).normalize(),
-              knockSpeed: 27,
-              knockUp: 7.0,
-              hitStun: 0.9,
-              isHeavy: true
-            });
-          }
+        const perp = proj >= 0 ? toDef.clone().addScaledVector(dir, -proj).length() : 999;
+        const nearImpact = def.position.distanceTo(impactPos) <= 5.5;
+
+        if ((proj >= 0 && proj <= 28 && perp <= 3.6) || nearImpact) {
+          this.applyHit({
+            attacker,
+            defender: def,
+            damage: 42,
+            guardDrain: 150,
+            knockDir: dir.clone().setY(0).normalize(),
+            knockSpeed: 29,
+            knockUp: 7.5,
+            hitStun: 1.0,
+            isHeavy: true,
+            applyBurn: true
+          });
         }
       }
     } else if (attacker.elementId === 'wind') {
@@ -776,37 +833,68 @@ export class CombatSystem {
     });
   }
 
-  spawnHazard({ owner, kind, pos, dir = null, radius = 5.0, life = 4.0, color = '#f97316' }) {
+  spawnHazard({ owner, victim = null, kind, pos, dir = null, radius = 5.0, life = 4.0, color = '#f97316' }) {
     const id = nextObjId++;
     let mesh;
     if (kind === 'lava') {
-      const geo = new THREE.CylinderGeometry(radius, radius, 0.2, 24);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72 });
-      mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(pos.x, 0.08, pos.z);
+      const group = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, 0.24, 28),
+        new THREE.MeshBasicMaterial({ color: '#ea580c', transparent: true, opacity: 0.78 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.28, 20),
+        new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.85 })
+      );
+      group.add(outer, core);
+      group.position.set(pos.x, 0.08, pos.z);
+      mesh = group;
     } else if (kind === 'vacuum') {
       const geo = new THREE.SphereGeometry(radius, 18, 14);
       const mat = new THREE.MeshBasicMaterial({
         color,
         wireframe: true,
         transparent: true,
-        opacity: 0.5
+        opacity: 0.55
       });
       mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(pos);
+    } else if (kind === 'bloodgrip') {
+      const group = new THREE.Group();
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 14, 12),
+        new THREE.MeshBasicMaterial({ color: '#dc2626', wireframe: true, transparent: true, opacity: 0.75 })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 0.95, 0.1, 8, 24),
+        new THREE.MeshBasicMaterial({ color: '#ef4444' })
+      );
+      ring.rotation.x = Math.PI / 2;
+      group.add(sphere, ring);
+      group.position.copy(pos);
+      mesh = group;
     } else {
-      // Lightning beam
-      const geo = new THREE.BoxGeometry(0.45, 0.45, 25);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-      mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(pos);
-      if (dir) mesh.lookAt(pos.clone().add(dir));
+      // Lightning super-beam (bright white core + electric cyan aura)
+      const group = new THREE.Group();
+      const aura = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 1.15, 28),
+        new THREE.MeshBasicMaterial({ color: '#0ea5e9', transparent: true, opacity: 0.65 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.45, 28),
+        new THREE.MeshBasicMaterial({ color: '#f0f9ff' })
+      );
+      group.add(aura, core);
+      group.position.copy(pos);
+      if (dir) group.lookAt(pos.clone().add(dir));
+      mesh = group;
     }
     this.scene.add(mesh);
 
     this.hazards.push({
       id,
       owner,
+      victim,
       kind,
       mesh,
       position: pos.clone(),
@@ -1194,46 +1282,93 @@ export class CombatSystem {
       }
     }
 
-    // 1c. Update Lavabending & Asphyxiation & Lightning hazards
+    // 1c. Update Lavabending, Bloodbending, Asphyxiation & Lightning hazards
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
       h.life -= dt;
       if (h.kind === 'vacuum') {
         h.mesh.rotation.y += 4 * dt;
+      } else if (h.kind === 'bloodgrip' && h.victim && h.victim.isAlive()) {
+        h.position.copy(h.victim.position).add(new THREE.Vector3(0, 1.3, 0));
+        h.mesh.position.copy(h.position);
+        h.mesh.rotation.y += 7 * dt;
       }
-      if (h.kind === 'lava' || h.kind === 'vacuum') {
+
+      if (h.kind === 'lava' || h.kind === 'vacuum' || h.kind === 'bloodgrip') {
         h.tickTimer -= dt;
         if (h.tickTimer <= 0) {
-          h.tickTimer = 0.35;
-          for (const def of this.getEnemies(h.owner, allFighters)) {
-            const d = Math.hypot(def.position.x - h.position.x, def.position.z - h.position.z);
-            if (d <= h.radius) {
-              if (h.kind === 'lava' && def.position.y <= 1.2) {
-                const away = new THREE.Vector3().subVectors(def.position, h.position).setY(0).normalize();
-                this.applyHit({
-                  attacker: h.owner,
-                  defender: def,
-                  damage: 5.5,
-                  guardDrain: 10,
-                  knockDir: away,
-                  knockSpeed: 8,
-                  knockUp: 5.5,
-                  hitStun: 0.25,
-                  isHeavy: false,
-                  applyBurn: true
-                });
-              } else if (h.kind === 'vacuum') {
-                def.asphyxiateTimer = 0.6;
-                const pull = new THREE.Vector3().subVectors(h.position, def.position).setY(0).normalize();
-                def.velocity.x += pull.x * 8;
-                def.velocity.z += pull.z * 8;
+          h.tickTimer = h.kind === 'bloodgrip' ? 0.3 : 0.35;
+          if (h.kind === 'bloodgrip' && h.victim && h.victim.isAlive()) {
+            this.applyHit({
+              attacker: h.owner,
+              defender: h.victim,
+              damage: 7.0,
+              guardDrain: 30,
+              knockDir: new THREE.Vector3(0, 0, 0),
+              knockSpeed: 0,
+              knockUp: 0,
+              hitStun: 0.35,
+              isHeavy: false,
+              applySlow: true
+            });
+          } else {
+            for (const def of this.getEnemies(h.owner, allFighters)) {
+              const d = Math.hypot(def.position.x - h.position.x, def.position.z - h.position.z);
+              if (d <= h.radius) {
+                if (h.kind === 'lava' && def.position.y <= 1.35) {
+                  const away = new THREE.Vector3().subVectors(def.position, h.position).setY(0);
+                  if (away.lengthSq() < 0.01) away.set(1, 0, 0);
+                  away.normalize();
+                  this.applyHit({
+                    attacker: h.owner,
+                    defender: def,
+                    damage: 9.5,
+                    guardDrain: 18,
+                    knockDir: away,
+                    knockSpeed: 10,
+                    knockUp: 6.0,
+                    hitStun: 0.28,
+                    isHeavy: false,
+                    applyBurn: true
+                  });
+                } else if (h.kind === 'vacuum') {
+                  def.asphyxiateTimer = 0.6;
+                  const pull = new THREE.Vector3().subVectors(h.position, def.position).setY(0).normalize();
+                  def.velocity.x += pull.x * 8;
+                  def.velocity.z += pull.z * 8;
+                }
               }
             }
           }
         }
       }
       if (h.life <= 0) {
-        if (h.kind === 'vacuum') {
+        if (h.kind === 'bloodgrip' && h.victim && h.victim.isAlive()) {
+          h.victim.bloodbentTimer = 0;
+          const slamDir = new THREE.Vector3().subVectors(h.victim.position, h.owner.position).setY(0);
+          if (slamDir.lengthSq() < 0.01) slamDir.copy(h.owner.getForwardVector());
+          slamDir.normalize();
+          this.applyHit({
+            attacker: h.owner,
+            defender: h.victim,
+            damage: 25,
+            guardDrain: 100,
+            knockDir: slamDir,
+            knockSpeed: 28,
+            knockUp: 6.5,
+            hitStun: 0.9,
+            isHeavy: true,
+            applySlow: true
+          });
+          this.emitEvent({
+            type: 'vfx_shockwave',
+            x: h.victim.position.x,
+            y: 0.25,
+            z: h.victim.position.z,
+            color: '#dc2626',
+            scale: 5.0
+          });
+        } else if (h.kind === 'vacuum') {
           this.emitEvent({
             type: 'vfx_shockwave',
             x: h.position.x,
@@ -1351,29 +1486,60 @@ export class CombatSystem {
     this.syncVisualList(this.hazards, snapshot.hazards || [], (item) => {
       let mesh;
       if (item.k === 'lava') {
-        mesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(item.r, item.r, 0.2, 24),
-          new THREE.MeshBasicMaterial({ color: item.c, transparent: true, opacity: 0.72 })
+        const group = new THREE.Group();
+        const outer = new THREE.Mesh(
+          new THREE.CylinderGeometry(item.r, item.r, 0.24, 28),
+          new THREE.MeshBasicMaterial({ color: '#ea580c', transparent: true, opacity: 0.78 })
         );
-        mesh.position.set(item.x, 0.08, item.z);
+        const core = new THREE.Mesh(
+          new THREE.CylinderGeometry(item.r * 0.55, item.r * 0.55, 0.28, 20),
+          new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.85 })
+        );
+        group.add(outer, core);
+        group.position.set(item.x, 0.08, item.z);
+        mesh = group;
       } else if (item.k === 'vacuum') {
         mesh = new THREE.Mesh(
           new THREE.SphereGeometry(item.r, 18, 14),
-          new THREE.MeshBasicMaterial({ color: item.c, wireframe: true, transparent: true, opacity: 0.5 })
+          new THREE.MeshBasicMaterial({ color: item.c, wireframe: true, transparent: true, opacity: 0.55 })
         );
         mesh.position.set(item.x, item.y, item.z);
+      } else if (item.k === 'bloodgrip') {
+        const group = new THREE.Group();
+        const sphere = new THREE.Mesh(
+          new THREE.SphereGeometry(item.r, 14, 12),
+          new THREE.MeshBasicMaterial({ color: '#dc2626', wireframe: true, transparent: true, opacity: 0.75 })
+        );
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(item.r * 0.95, 0.1, 8, 24),
+          new THREE.MeshBasicMaterial({ color: '#ef4444' })
+        );
+        ring.rotation.x = Math.PI / 2;
+        group.add(sphere, ring);
+        group.position.set(item.x, item.y, item.z);
+        mesh = group;
       } else {
-        mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 0.45, 25),
-          new THREE.MeshBasicMaterial({ color: item.c, transparent: true, opacity: 0.95 })
+        const group = new THREE.Group();
+        const aura = new THREE.Mesh(
+          new THREE.BoxGeometry(1.15, 1.15, 28),
+          new THREE.MeshBasicMaterial({ color: '#0ea5e9', transparent: true, opacity: 0.65 })
         );
-        mesh.position.set(item.x, item.y, item.z);
-        mesh.lookAt(item.x + item.dx, item.y + item.dy, item.z + item.dz);
+        const core = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.45, 28),
+          new THREE.MeshBasicMaterial({ color: '#f0f9ff' })
+        );
+        group.add(aura, core);
+        group.position.set(item.x, item.y, item.z);
+        group.lookAt(item.x + item.dx, item.y + item.dy, item.z + item.dz);
+        mesh = group;
       }
       this.scene.add(mesh);
       return { id: item.id, mesh };
     }, (obj, item) => {
-      if (item.k === 'vacuum') obj.mesh.rotation.y += 0.15;
+      if (item.k === 'vacuum' || item.k === 'bloodgrip') {
+        obj.mesh.position.set(item.x, item.y, item.z);
+        obj.mesh.rotation.y += 0.18;
+      }
     });
 
     this.syncVisualList(this.projectiles, snapshot.projectiles || [], (item) => {
